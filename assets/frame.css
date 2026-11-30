@@ -1,0 +1,11 @@
+/* The dashboard fills the window. Streamlit's own chrome steps aside. */
+html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] { background: #131313 !important; }
+[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"],
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"] { display: none !important; }
+[data-testid="stMain"] { overflow: hidden !important; }
+[data-testid="stMainBlockContainer"] { max-width: none !important; padding: 0 !important; }
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] { gap: 0 !important; }
+[data-testid="stElementContainer"]:has([data-testid="stHtml"]) { display: none !important; }
+[data-testid="stElementContainer"] { opacity: 1 !important; transition: none !important; }
+iframe { display: block; width: 100% !important; height: 100vh !important; height: 100dvh !important; border: 0; }
+[data-testid="stSpinner"] { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; color: #a3a3a3; font-size: 14px; }

@@ -7,6 +7,21 @@ The app reruns the backtest from our notebook with assumptions you can change, a
 - Live app: add the Streamlit link here after deployment
 - Source: https://github.com/NovaSBEStudent72079/financial_modelling_application
 
+## Pages
+
+| Page | What it shows |
+|---|---|
+| Overview | The seven headline measures against the market. Each one opens its own chart. Scorecard of checks against the market, returns by decade and by inflation regime |
+| Performance | All measures with the split by sample and sector, calendar years, decades, a replay of the growth curve with key dates |
+| Risk | Drawdowns with the five deepest, rolling volatility, beta, Sharpe ratio and alpha, the distribution of monthly returns |
+| Inflation | CPI and high-inflation months, returns by regime, the two inflation episodes, inflation against the lead over the market by year |
+| Allocation | The weight rule, volatility, return and Sharpe ratio for every weight, the weight between rebalancing dates |
+| Costs | Return by source, rebalancing frequencies side by side, net return by cost level, turnover |
+| ETF check | The same weights and rule with XLE and XLP |
+| Method | Data sources, the calculation in five steps, the notebook table with four decimals |
+
+Period (full sample, in-sample, out-of-sample) and gross or net returns are switched in the top bar.
+
 ## What you can change
 
 | Assumption | Notebook setting |
@@ -17,8 +32,6 @@ The app reruns the backtest from our notebook with assumptions you can change, a
 | Rebalancing | quarterly (monthly and annual also available) |
 | Transaction costs | 10 bps per unit traded |
 | High-inflation threshold | 5% year-on-year CPI inflation |
-
-The views show cumulative performance against the market (both starting at 1), annualised return, volatility, Sharpe ratio, alpha, beta and information ratio, returns in high and low inflation, the effect of costs and rebalancing, and the same strategy with the ETFs XLE and XLP.
 
 ## Run it locally
 
@@ -31,7 +44,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The app opens at http://localhost:8501. It needs internet access, because the data comes from the sources below at run time. The repository holds no data files.
+The app opens at http://localhost:8501. It needs internet access, because the data comes from the sources below at run time. The repository holds no data files. Node.js is not needed to run it: the built page is in `frontend/dist`.
 
 ## Deploy on Streamlit Community Cloud
 
@@ -43,13 +56,24 @@ The app opens at http://localhost:8501. It needs internet access, because the da
 
 | File | Purpose |
 |---|---|
-| `app.py` | The page: sidebar, views, caching |
+| `app.py` | Loads and caches the data, hands the numbers to the page, takes the chosen assumptions back |
 | `strategy.py` | Data loading, backtest and performance measures, taken from the notebook |
-| `ui.py` | Charts, tables and other page elements |
-| `assets/style.css` | Page styles |
-| `.streamlit/config.toml` | Theme and server settings |
-| `static/` | Font and icon |
+| `dashboard.py` | Packs all numbers for the page. Adds the views the notebook does not have |
+| `frontend/src/` | The page: React components, charts and styles |
+| `frontend/dist/` | The built page that Streamlit serves |
+| `assets/frame.css` | Lets the page fill the Streamlit window |
+| `.streamlit/config.toml` | Theme of the Streamlit frame |
 | `tests/` | Checks described below |
+
+Python does every calculation behind the figures. The page draws them. It rebases curves to the start of the chosen period, divides the portfolio curve by the market curve for the relative line, takes differences to the market and applies the scorecard rules listed on the Method page.
+
+To change the page, edit `frontend/src`, then:
+
+```
+cd frontend
+npm install
+npm run build
+```
 
 ## Data
 
@@ -63,22 +87,24 @@ The app opens at http://localhost:8501. It needs internet access, because the da
 
 `strategy.py` contains the functions of section 6 of the notebook without changes and follows the notebook's cells for data, weight, backtest and tables. The notebook itself is submitted through Moodle and is not part of this repository.
 
-`tests/check_consistency.py` executes the notebook's own code cells and `strategy.py` on the same data and requires every table to be identical. It replaces the three data hosts with synthetic files in the original formats, so it runs offline.
-
 ```
 pip install matplotlib
 python tests/check_consistency.py path/to/AK_Inflation_Portfolio.ipynb
-python tests/click_through.py
+python tests/check_dashboard.py
 ```
 
-`tests/click_through.py` opens every view with a range of settings and fails on any error.
+`tests/check_consistency.py` executes the notebook's own code cells and `strategy.py` on the same data and requires every table to be identical. `tests/check_dashboard.py` builds the page's numbers for 108 combinations of settings and requires them to equal the output of `strategy.py`. Both replace the three data hosts with synthetic files in the original formats, so they run offline.
 
-To check a deployment against real data, open the Method view. It lists the full-sample table at notebook settings with four decimals, the format of section 9 in the notebook.
+To check a deployment against real data, open the Method page. It lists the full-sample table at notebook settings with four decimals, the format of section 9 in the notebook.
+
+## Beyond the notebook
+
+These views use the notebook's return series and definitions, but the notebook does not print them: rolling 36-month measures, the drawdown list, calendar years and decades, the return distribution with value at risk, up and down capture, real returns, 12-month returns after key dates, the return split into sectors, drift and costs, volatility, return and Sharpe ratio for every weight, the comparison of rebalancing frequencies, the cost levels and the break-even cost. A figure from one of them that goes into the prospectus should be added to the notebook first.
 
 ## AI use
 
-The app was written with Claude (Anthropic) as coding assistant. The strategy, the notebook and its functions are the group's work. The two tests above are how the app's output was checked.
+The app was written with Claude (Anthropic) as coding assistant. The strategy, the notebook and its functions are the group's work. The two tests above are how the app's output was checked. The page was also opened in a browser on synthetic data and every page, control and period was clicked through.
 
 ## Credits
 
-Typeface: Nunito, SIL Open Font License (`static/Nunito-OFL.txt`). Colours follow the Nova SBE brand book.
+React (MIT), Motion (MIT), Lucide icons (ISC), Inter typeface (SIL Open Font License, `frontend/Inter-OFL.txt`). The look follows the Arc component library, https://uiarc.dev.
