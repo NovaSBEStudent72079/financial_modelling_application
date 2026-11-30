@@ -1,7 +1,7 @@
 // Small building blocks: text that animates, controls, cards.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "motion/react";
-import { ArrowDownRight, ArrowUpRight, Minus, Plus } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Check, ChevronsUpDown, Minus, Plus } from "lucide-react";
 import { cardVariants, clamp, dur, ease, isNum, physical, reduced, spring, stagger } from "./lib.js";
 
 // ---------- Numbers that roll ----------
@@ -166,6 +166,103 @@ export function Segmented({ options, value, onChange, label, block }) {
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+// A dropdown. The list opens under the button, a highlight follows the pointer or the arrow keys.
+const ITEM = 34;
+export function Select({ options, value, onChange, label, placeholder = "Select", icon: Icon }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const ref = useRef(null);
+  const current = options.find((o) => o.value === value);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => {
+      if (!ref.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+
+  const show = () => {
+    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
+    setOpen(true);
+  };
+  const pick = (option) => {
+    setOpen(false);
+    if (option.value !== value) onChange(option.value);
+  };
+  const keys = (e) => {
+    if (!open) {
+      if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
+        e.preventDefault();
+        show();
+      }
+      return;
+    }
+    if (e.key === "Escape" || e.key === "Tab") setOpen(false);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive((i) => (i + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+    }
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      pick(options[active]);
+    }
+  };
+
+  return (
+    <div ref={ref} className="select">
+      <motion.button
+        type="button"
+        className="select-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`${label}: ${current?.label ?? placeholder}`}
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={keys}
+        whileTap={{ scale: 0.985 }}
+        transition={spring.responsive}
+      >
+        {Icon && <Icon size={14} className="select-icon" />}
+        <span className="select-label">{label}</span>
+        <span className={`select-value ${current ? "" : "unset"}`}><Swap>{current?.label ?? placeholder}</Swap></span>
+        <ChevronsUpDown size={14} className="select-icon" />
+      </motion.button>
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            className="select-list"
+            role="listbox"
+            aria-label={label}
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: dur.exit, ease: ease.exit } }}
+            transition={spring.snappy}
+          >
+            <motion.span className="select-highlight" initial={false} animate={{ y: active * ITEM }} transition={spring.snappy} />
+            {options.map((option, i) => (
+              <motion.li
+                key={option.value}
+                role="option"
+                aria-selected={option.value === value}
+                className={`select-item ${i === active ? "active" : ""}`}
+                onPointerEnter={() => setActive(i)}
+                onClick={() => pick(option)}
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: i * 0.018, duration: dur.fast }}
+              >
+                <span>{option.label}</span>
+                {option.value === value && <Check size={14} strokeWidth={2.4} />}
+              </motion.li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

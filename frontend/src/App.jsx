@@ -2,10 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  BookOpen, Coins, Download, Flame, Layers, LayoutGrid, LoaderCircle, RotateCcw, Scale, ShieldAlert, SlidersHorizontal, TrendingUp, X,
+  Bookmark, BookOpen, Coins, Download, Flame, Layers, LayoutGrid, LoaderCircle, RotateCcw, Scale, ShieldAlert, SlidersHorizontal, TrendingUp, X,
 } from "lucide-react";
 import { C, clamp, download, dur, mon, pageVariants, spanLabel, spring } from "./lib.js";
-import { Badge, Button, Counter, KV, Segmented, Slider, Stepper, Swap, Switch, TextReveal } from "./ui.jsx";
+import { Badge, Button, Counter, KV, Segmented, Select, Slider, Stepper, Swap, Switch, TextReveal } from "./ui.jsx";
 import { FREQS } from "./parts.jsx";
 import { Overview, Performance, Risk } from "./pagesA.jsx";
 import { Allocation, Costs, Etfs, Inflation, Method } from "./pagesB.jsx";
@@ -191,15 +191,6 @@ export default function App({ fresh, answered, send }) {
             </button>
           ))}
         </nav>
-        <div className="side-label">Saved views</div>
-        <div className="presets">
-          {PRESETS.map((p) => (
-            <button key={p.id} type="button" className="nav-item" aria-pressed={same(draft, preset(p))} onClick={() => apply(preset(p))}>
-              <span className="preset-dot" />
-              <span>{p.label}</span>
-            </button>
-          ))}
-        </div>
         <div className="side-foot">
           <div className="status"><i />Data to {mon(doc.dates[T])}</div>
           <div className="sources">
@@ -256,7 +247,16 @@ export default function App({ fresh, answered, send }) {
       <AnimatePresence initial={false}>
         {panel && (
           <motion.aside className="panel-wrap" initial={{ width: 0 }} animate={{ width: 312 }} exit={{ width: 0 }} transition={spring.morph}>
-            <Assumptions doc={doc} draft={draft} change={change} isDefault={same(draft, defaults)} close={() => setPanel(false)} reset={() => apply(defaults)} />
+            <Assumptions
+              doc={doc}
+              draft={draft}
+              change={change}
+              isDefault={same(draft, defaults)}
+              close={() => setPanel(false)}
+              reset={() => apply(defaults)}
+              view={PRESETS.find((p) => same(draft, preset(p)))?.id ?? null}
+              setView={(id) => apply(preset(PRESETS.find((p) => p.id === id)))}
+            />
           </motion.aside>
         )}
       </AnimatePresence>
@@ -264,7 +264,7 @@ export default function App({ fresh, answered, send }) {
   );
 }
 
-function Assumptions({ doc, draft, change, isDefault, reset, close }) {
+function Assumptions({ doc, draft, change, isDefault, reset, close, view, setView }) {
   const [minYear, maxYear] = doc.limits.years;
   const gap = doc.limits.minYears;
   const weight = draft.calibrated ? doc.assumptions.weightCal : draft.weight ?? doc.assumptions.weightCal;
@@ -278,6 +278,15 @@ function Assumptions({ doc, draft, change, isDefault, reset, close }) {
           <Button variant="ghost square" aria-label="Close assumptions" onClick={close}><X size={15} /></Button>
         </span>
       </div>
+
+      <Select
+        label="Saved view"
+        icon={Bookmark}
+        placeholder="Custom"
+        value={view}
+        onChange={setView}
+        options={PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+      />
 
       <div className="group">
         <div className="field">
