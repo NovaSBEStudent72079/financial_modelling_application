@@ -1,4 +1,4 @@
-// The status menu at the bottom right: is every data source connected, what did it deliver, how fast does it answer.
+// The status menu at the bottom left: is every data source connected, what did it deliver, how fast does it answer.
 import { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Activity, Calculator, ChartCandlestick, Landmark, Library, LoaderCircle, X } from "lucide-react";
@@ -116,8 +116,8 @@ export function LiveStatus({ live, doc, open, setOpen, ping }) {
           </motion.div>
         )}
       </AnimatePresence>
-      <button type="button" className={`live-pill ${overall}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-        <i />{overall === "ok" ? "Live" : overall === "wait" ? "Loading" : "Issue"}
+      <button type="button" className={`live-pill ${overall}`} aria-expanded={open} title="Live status" onClick={() => setOpen(!open)}>
+        <i /><span className="hide-narrow">{overall === "ok" ? "Live" : overall === "wait" ? "Loading" : "Issue"}</span>
       </button>
     </div>
   );

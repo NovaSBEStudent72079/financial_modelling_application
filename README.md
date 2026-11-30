@@ -26,7 +26,7 @@ Every chart over time zooms: drag across it. A chip above the chart then names t
 
 ## Live status
 
-The button "Live" at the bottom right opens the status menu. For each of the three data sources it shows whether the source answers, the response time of a connection test, how many months it delivered for which period, and when and how fast the download ran. "Ping" repeats the connection test. The test sends one small request to each host from the app's server, by the route the data came through.
+The button "Live" at the bottom left opens the status menu. For each of the three data sources it shows whether the source answers, the response time of a connection test, how many months it delivered for which period, and when and how fast the download ran. "Ping" repeats the connection test. The test sends one small request to each host from the app's server, by the route the data came through.
 
 ## What you can change
 

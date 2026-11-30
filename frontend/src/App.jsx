@@ -210,6 +210,7 @@ export default function App({ fresh, answered, send, live }) {
             </button>
           ))}
         </nav>
+        <LiveStatus live={live} doc={doc} open={statusOpen} setOpen={setStatusOpen} ping={ping} />
       </aside>
 
       <div className="main">
@@ -249,7 +250,6 @@ export default function App({ fresh, answered, send, live }) {
           </motion.aside>
         )}
       </AnimatePresence>
-      <LiveStatus live={live} doc={doc} open={statusOpen} setOpen={setStatusOpen} ping={ping} />
     </div>
   );
 }
