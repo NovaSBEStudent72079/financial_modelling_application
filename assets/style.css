@@ -1,0 +1,118 @@
+/* Page styles for the Inflation Portfolio app.
+   Layout rules follow the Axiom design system (radii, borders, motion), colours are Nova SBE's. */
+
+.stApp {
+  --ak-blue: #009BD0;
+  --ak-red: #E42313;
+  --ak-ink: #111111;
+  --ak-muted: #5F5F5F;
+  --ak-border: #E3E3E3;
+  --ak-surface-2: #F5F5F5;
+  --ak-surface-3: #ECECEC;
+  /* motion: fast for small state changes, standard for content, considered for first appearance */
+  --ak-fast: .16s;
+  --ak-standard: .24s;
+  --ak-considered: .48s;
+  --ak-press: .26s;
+  --ak-ease: cubic-bezier(.22, 1, .36, 1);
+  --ak-ease-enter: cubic-bezier(.16, 1, .3, 1);
+}
+
+/* ---------- Page frame ---------- */
+[data-testid="stMainBlockContainer"] { max-width: 1320px; margin: 0 auto; padding: 56px 48px 56px; }
+[data-testid="stHeader"] { background: transparent; }
+[data-testid="stSidebarUserContent"] { padding-top: 8px; }
+
+/* ---------- Header ---------- */
+.ak-header { animation: ak-enter var(--ak-considered) var(--ak-ease-enter) both; }
+.ak-eyebrow { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ak-muted); }
+.ak-eyebrow::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--ak-red); }
+.ak-header h1 { margin: 0 0 10px; padding: 0; font-size: 40px; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; color: var(--ak-ink); }
+.ak-lead { margin: 0; max-width: 640px; font-size: 17px; line-height: 1.5; color: var(--ak-muted); }
+
+.ak-facts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ak-facts span { padding: 6px 12px; border-radius: 999px; background: var(--ak-surface-2); font-size: 13px; color: var(--ak-muted); white-space: nowrap; }
+.ak-facts b { font-weight: 700; color: var(--ak-ink); }
+
+.ak-side-title { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ak-muted); }
+
+/* ---------- Cards and tiles ---------- */
+[class*="st-key-card_"] { padding: 24px 28px 22px; border: 1px solid var(--ak-border); border-radius: 24px; background: #FFFFFF; animation: ak-enter var(--ak-considered) var(--ak-ease-enter) both; }
+
+.ak-heading h2 { margin: 0 0 4px; padding: 0; font-size: 20px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; color: var(--ak-ink); }
+.ak-heading p { margin: 0; max-width: 760px; font-size: 14px; line-height: 1.5; color: var(--ak-muted); }
+.ak-note { margin: 0; max-width: 760px; font-size: 13px; line-height: 1.5; color: var(--ak-muted); }
+
+.ak-tiles-wrap { container-type: inline-size; }
+.ak-tiles { display: grid; gap: 16px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.ak-tiles.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container (max-width: 940px) { .ak-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 760px) { .ak-tiles.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 520px) { .ak-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ak-tile { min-height: 124px; padding: 16px 18px; border: 1px solid var(--ak-border); border-radius: 16px; background: #FFFFFF; }
+.ak-tile p { margin: 0; }
+.ak-tile-label { font-size: 13px; font-weight: 600; color: var(--ak-muted); }
+.ak-tile-value { margin: 6px 0 !important; font-size: 28px; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; color: var(--ak-ink); animation: ak-swap var(--ak-standard) var(--ak-ease) both; }
+.ak-tile-sub { font-size: 13px; line-height: 1.4; color: var(--ak-muted); }
+
+/* ---------- Tables ---------- */
+.ak-table-wrap { overflow-x: auto; }
+.ak-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; animation: ak-swap var(--ak-standard) var(--ak-ease) both; }
+.ak-table th, .ak-table td { padding: 10px 12px; border: 0; border-bottom: 1px solid var(--ak-border); text-align: right; white-space: nowrap; color: var(--ak-ink); }
+.ak-table thead th { font-size: 13px; font-weight: 700; white-space: normal; vertical-align: bottom; }
+.ak-table thead th:first-child, .ak-table th[scope="row"] { padding-left: 0; text-align: left; font-weight: 600; color: var(--ak-muted); }
+.ak-table tbody tr:last-child th, .ak-table tbody tr:last-child td { border-bottom: 0; }
+.ak-key { display: inline-block; width: 14px; height: 3px; margin-right: 8px; border-radius: 2px; vertical-align: middle; }
+
+/* ---------- Weight split in the sidebar ---------- */
+.ak-weights-bar { display: flex; gap: 2px; height: 8px; }
+.ak-weights-bar i { display: block; min-width: 0; border-radius: 999px; }
+.ak-weights-legend { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; color: var(--ak-muted); }
+.ak-weights-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
+.ak-weights-legend b { font-weight: 700; color: var(--ak-ink); }
+
+/* ---------- Streamlit widgets ---------- */
+[data-testid="stWidgetLabel"] p { font-size: 14px; font-weight: 600; }
+[data-testid="stSliderThumbValue"] p { font-weight: 700; color: var(--ak-ink); }
+
+/* segmented control: grey track, white thumb for the selected option */
+[data-testid="stButtonGroup"] [role="radiogroup"] { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 0; border-radius: 12px; background: var(--ak-surface-3); }
+[data-testid="stButtonGroup"] button[role="radio"] { min-height: 34px; padding: 5px 14px; border: 0 !important; border-radius: 9px !important; background: transparent !important; color: var(--ak-muted) !important; transition: background-color var(--ak-fast) var(--ak-ease), color var(--ak-fast) var(--ak-ease), box-shadow var(--ak-fast) var(--ak-ease), transform var(--ak-press) var(--ak-ease); }
+[data-testid="stButtonGroup"] button[role="radio"] p, [data-testid="stButtonGroup"] button[role="radio"] span { font-size: 14px; font-weight: 600; }
+[data-testid="stButtonGroup"] button[role="radio"][aria-checked="true"] { background: #FFFFFF !important; color: var(--ak-ink) !important; box-shadow: 0 2px 4px rgba(17, 17, 17, .06), 0 0 0 1px rgba(17, 17, 17, .05); }
+[data-testid="stSidebar"] [data-testid="stButtonGroup"] [role="radiogroup"] { display: flex; flex-wrap: nowrap; }
+[data-testid="stSidebar"] [data-testid="stButtonGroup"] button[role="radio"] { flex: 1 1 auto; padding: 5px 8px; }
+
+button[data-testid^="stBaseButton"] { font-weight: 700; transition: transform var(--ak-press) var(--ak-ease), background-color var(--ak-fast) var(--ak-ease), border-color var(--ak-fast) var(--ak-ease); }
+button[data-testid^="stBaseButton"]:active, [data-testid="stButtonGroup"] button[role="radio"]:active { transform: scale(.97); }
+button:focus-visible, [role="radio"]:focus-visible, [role="switch"]:focus-visible { outline: 2px solid var(--ak-blue); outline-offset: 2px; }
+
+[data-testid="stPlotlyChart"] { animation: ak-reveal var(--ak-considered) var(--ak-ease-enter) backwards; }
+
+.st-key-card_method [data-testid="stMarkdownContainer"] { max-width: 760px; font-size: 15px; line-height: 1.6; }
+.st-key-card_method [data-testid="stMarkdownContainer"] li { margin-bottom: 4px; }
+
+.ak-footer { padding-top: 8px; font-size: 13px; color: var(--ak-muted); }
+.ak-footer a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+/* hover only where there is a real pointer */
+@media (hover: hover) and (pointer: fine) {
+  .ak-table tbody tr:hover th, .ak-table tbody tr:hover td { background: var(--ak-surface-2); }
+  [data-testid="stButtonGroup"] button[role="radio"]:hover { color: var(--ak-ink) !important; }
+}
+
+@media (max-width: 900px) {
+  [data-testid="stMainBlockContainer"] { padding: 56px 20px 40px; }
+  .ak-header h1 { font-size: 32px; }
+  [class*="st-key-card_"] { padding: 20px 18px 18px; border-radius: 20px; }
+}
+
+/* ---------- Motion ---------- */
+@keyframes ak-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ak-swap { from { opacity: 0; transform: translateY(4px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes ak-reveal { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .stApp *, .stApp *::before, .stApp *::after { animation: none !important; transition-duration: .01ms !important; }
+  button:active, [role="radio"]:active { transform: none !important; }
+}

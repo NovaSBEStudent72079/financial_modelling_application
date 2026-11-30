@@ -1,0 +1,35 @@
+# Nova SBE colours, Nunito, rounded corners. The page-level styles are in assets/style.css.
+[theme]
+base = "light"
+primaryColor = "#009BD0"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F5F5F5"
+textColor = "#111111"
+linkColor = "#006E94"
+borderColor = "#E3E3E3"
+font = "Nunito, sans-serif"
+baseFontSize = 16
+baseRadius = "0.75rem"
+buttonRadius = "full"
+showWidgetBorder = true
+showSidebarBorder = true
+chartCategoricalColors = ["#009BD0", "#1A1A1A", "#EB6012", "#8C1567", "#E42313"]
+
+[[theme.fontFaces]]
+family = "Nunito"
+url = "app/static/nunito-latin-wght-normal.woff2"
+weight = "200 1000"
+style = "normal"
+
+[theme.sidebar]
+backgroundColor = "#F7F7F7"
+secondaryBackgroundColor = "#FFFFFF"
+
+[server]
+enableStaticServing = true
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
