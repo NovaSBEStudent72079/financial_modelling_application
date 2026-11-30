@@ -2,7 +2,8 @@
 
 Streamlit runs app.py again on every interaction. This module is imported once,
 so its contents stay for as long as the app is awake. The three sources load
-in the background and at the same time. Nothing here imports Streamlit.
+in the background and at the same time. For the status menu it also notes what
+every download brought and can test the connections. Nothing here imports Streamlit.
 """
 import json
 import queue
@@ -15,9 +16,11 @@ SOURCES = ("french", "cpi", "etf")
 RETRY_AFTER = 120     # seconds a failed source is left alone before the next try
 CPI_PATIENCE = 6      # seconds the first page waits for CPI before it goes ahead without it
 KEEP = 160            # calculated pages kept in memory, about 230 KB each
+PING_PAUSE = 10       # seconds between two connection tests
 
 _loaders = ThreadPoolExecutor(max_workers=3, thread_name_prefix="load")
 _files = ThreadPoolExecutor(max_workers=2, thread_name_prefix="french")
+_checks = ThreadPoolExecutor(max_workers=3, thread_name_prefix="ping")
 _lock = threading.Lock()
 _jobs = {}            # source -> Future
 _began = {}           # source -> time its download started
@@ -28,6 +31,10 @@ _ahead = queue.Queue()  # pages to calculate before anyone asks
 _queued = set()
 _waiting = 0          # page views being answered right now
 _settings = {}        # set by app.py: the optional FRED key
+_meta = {}            # source -> what its download brought: time, seconds, months, first and last month
+_pings = {}           # source -> its last connection test: ok, milliseconds, time
+_ping_jobs = []       # the connection tests that are running
+_pinged = 0.0         # time the last connection test began
 
 
 def configure(**settings):
@@ -38,13 +45,20 @@ def configure(**settings):
 def _load(name):
     import strategy as s   # pandas and the readers are imported here, off the first page view
 
+    began = time.time()
     try:
         if name == "french":
-            return s.load_french(pool=_files)
-        return s.load_cpi(fred_key=_settings.get("fred_key")) if name == "cpi" else s.load_etfs()
-    except Exception:
+            data = s.load_french(pool=_files)
+        else:
+            data = s.load_cpi(fred_key=_settings.get("fred_key")) if name == "cpi" else s.load_etfs()
+    except Exception as error:
         _failed[name] = time.time()
+        _meta[name] = {"at": round(time.time(), 3), "seconds": round(time.time() - began, 2), "error": type(error).__name__}
         raise
+    months = data.dropna(how="all").index
+    _meta[name] = {"at": round(time.time(), 3), "seconds": round(time.time() - began, 2), "rows": len(months),
+                   "first": months[0].strftime("%Y-%m"), "last": months[-1].strftime("%Y-%m")}
+    return data
 
 
 def start():
@@ -96,6 +110,48 @@ def value(name):
     return _jobs[name].result()
 
 
+# ---------- Status menu ----------
+def _ping(name):
+    import strategy as s
+
+    began = time.perf_counter()
+    try:
+        route = note("cpi") if name == "cpi" and status("cpi") == "ready" else None
+        result = {"ok": True, "code": s.ping(name, route=route, fred_key=_settings.get("fred_key"))}
+    except Exception as error:
+        result = {"ok": False, "error": type(error).__name__}      # the name only: a message could hold an address
+    _pings[name] = {**result, "ms": round((time.perf_counter() - began) * 1000), "at": round(time.time(), 3)}
+
+
+def pinging():
+    return any(not job.done() for job in _ping_jobs)
+
+
+def ping():
+    """Test the connection to the three hosts now, in the background. False when a test ran a moment ago."""
+    global _pinged
+    with _lock:
+        if pinging() or time.time() - _pinged < PING_PAUSE:
+            return False
+        _pinged = time.time()
+        _ping_jobs[:] = [_checks.submit(_ping, name) for name in SOURCES]
+    return True
+
+
+def live():
+    """What the status menu shows: every download and its last connection test."""
+    sources = {}
+    for name in SOURCES:
+        state = status(name)
+        entry = {"state": state if state in ("loading", "ready") else "failed", **_meta.get(name, {})}
+        if name in _pings:
+            entry["ping"] = _pings[name]
+        sources[name] = entry
+    if sources["cpi"]["state"] == "ready":
+        sources["cpi"]["route"] = note("cpi")
+    return {"sources": sources, "pinging": pinging(), "now": round(time.time(), 3)}
+
+
 # ---------- Calculated pages ----------
 def _key(assumptions):
     return assumptions, status("cpi"), status("etf")
@@ -127,6 +183,7 @@ def page(assumptions, extra=None):
     import dashboard as d
 
     _, cpi, etf = key
+    began = time.perf_counter()
     doc = d.build(
         value("french"),
         value("cpi") if cpi == "ready" else None,
@@ -134,7 +191,8 @@ def page(assumptions, extra=None):
         value("etf") if etf == "ready" else None,
         None if etf in ("ready", "loading") else etf,
     )
-    doc.update(check=_check(), sources={"french": "ready", "cpi": cpi, "etf": etf}, cpiNote=note("cpi"), **(extra or {}))
+    doc.update(check=_check(), sources={"french": "ready", "cpi": cpi, "etf": etf}, cpiNote=note("cpi"),
+               seconds=round(time.perf_counter() - began, 3), **(extra or {}))   # seconds: how long this page took to calculate
     text = json.dumps(doc, allow_nan=False, separators=(",", ":"))
     with _lock:
         _pages[key] = text

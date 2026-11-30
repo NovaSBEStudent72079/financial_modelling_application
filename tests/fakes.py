@@ -109,6 +109,9 @@ class _Response:
     def raise_for_status(self):
         return None
 
+    def close(self):
+        return None
+
 
 def _fake_get(self, url, **kwargs):
     for key, payload in _PAYLOADS.items():

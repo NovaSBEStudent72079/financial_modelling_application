@@ -11,16 +11,22 @@ The app reruns the backtest from our notebook with assumptions you can change, a
 
 | Page | What it shows |
 |---|---|
-| Overview | The seven headline measures against the market. Each one opens its own chart. Scorecard of checks against the market, returns by decade and by inflation regime |
+| Overview | The seven headline measures against the market. Each one opens its own chart. Scorecard of checks against the market, the target weights, returns by decade and by inflation regime |
 | Performance | All measures with the split by sample and sector, calendar years, decades, a replay of the growth curve with key dates |
-| Risk | Drawdowns with the five deepest, rolling volatility, beta, Sharpe ratio and alpha, the distribution of monthly returns |
-| Inflation | CPI and high-inflation months, returns by regime, the two inflation episodes, inflation against the lead over the market by year |
-| Allocation | The weight rule, volatility, return and Sharpe ratio for every weight, the weight between rebalancing dates |
+| Risk | Tail measures, drawdowns with the five deepest, rolling volatility, beta, Sharpe ratio and alpha, the distribution of monthly returns |
+| Inflation | CPI and high-inflation months, the lead over the market by regime, the two inflation episodes, inflation against the lead by year |
+| Allocation | The target weights, volatility, return and Sharpe ratio for every weight, the weight between rebalancing dates |
 | Costs | Return by source, rebalancing frequencies side by side, net return by cost level, turnover |
 | ETF check | The same weights and rule with XLE and XLP |
-| Method | Data sources, the calculation in five steps, the notebook table with four decimals |
+| Method | Data sources, the calculation in five steps, the notebook table with four decimals, the scorecard rules |
 
-Period (full sample, in-sample, out-of-sample) and gross or net returns are switched in the top bar.
+Period (full sample, in-sample, out-of-sample) and gross or net returns are switched in the top bar. The chip next to the page name shows the months on screen.
+
+Every chart over time zooms: drag across it. A chip above the chart then names the months and leads back to the whole period.
+
+## Live status
+
+The button "Live" at the bottom right opens the status menu. For each of the three data sources it shows whether the source answers, the response time of a connection test, how many months it delivered for which period, and when and how fast the download ran. "Ping" repeats the connection test. The test sends one small request to each host from the app's server, by the route the data came through.
 
 ## What you can change
 
@@ -93,7 +99,7 @@ npm run build
 | Source | Series | Access |
 |---|---|---|
 | Kenneth French Data Library | 49 Industry Portfolios (Oil, Food; value-weighted, monthly), Fama/French factors (market return, 1-month T-bill) | `pandas_datareader` |
-| FRED | CPIAUCSL, US consumer price index | `pandas_datareader`, as in the notebook. If FRED does not answer: FRED's API (with a key), then the BLS API for the same series (CUSR0000SA0). The Method page names the route that was used |
+| FRED | CPIAUCSL, US consumer price index | `pandas_datareader`, as in the notebook. If FRED does not answer: FRED's API (with a key), then the BLS API for the same series (CUSR0000SA0). The status menu names the route that was used |
 | Yahoo Finance | XLE and XLP, adjusted closing prices | `yfinance` |
 
 ## Consistency with the notebook
@@ -106,7 +112,7 @@ python tests/check_consistency.py path/to/AK_Inflation_Portfolio.ipynb
 python tests/check_dashboard.py
 ```
 
-`tests/check_consistency.py` executes the notebook's own code cells and `strategy.py` on the same data and requires every table to be identical. `tests/check_dashboard.py` builds the page's numbers for 108 combinations of settings and requires them to equal the output of `strategy.py`. It also checks that the other CPI routes return the same series, and the loading and caching in `store.py`. Both replace the three data hosts with synthetic files in the original formats, so they run offline.
+`tests/check_consistency.py` executes the notebook's own code cells and `strategy.py` on the same data and requires every table to be identical. `tests/check_dashboard.py` builds the page's numbers for 108 combinations of settings and requires them to equal the output of `strategy.py`. It also checks that the other CPI routes return the same series, the loading and caching in `store.py` and the connection test behind the status menu. Both replace the three data hosts with synthetic files in the original formats, so they run offline.
 
 To check a deployment against real data, open the Method page. It lists the full-sample table at notebook settings with four decimals, the format of section 9 in the notebook.
 

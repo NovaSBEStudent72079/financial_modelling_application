@@ -2,26 +2,27 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  Bookmark, BookOpen, Coins, Download, Flame, Layers, LayoutGrid, LoaderCircle, RotateCcw, Scale, ShieldAlert, SlidersHorizontal, TrendingUp, X,
+  Bookmark, BookOpen, Coins, Download, Flame, Layers, LayoutGrid, Scale, ShieldAlert, SlidersHorizontal, TrendingUp, X,
 } from "lucide-react";
-import { C, clamp, download, dur, mon, pageVariants, spanLabel, spring } from "./lib.js";
-import { Badge, Button, Counter, KV, Segmented, Select, Slider, Stepper, Swap, Switch, TextReveal } from "./ui.jsx";
+import { clamp, download, dur, mon, pageVariants, spanLabel, spring } from "./lib.js";
+import { Button, Counter, Segmented, Select, Slider, Stepper, Swap, Switch } from "./ui.jsx";
 import { FREQS } from "./parts.jsx";
 import { Overview, Performance, Risk } from "./pagesA.jsx";
 import { Allocation, Costs, Etfs, Inflation, Method } from "./pagesB.jsx";
+import { LiveStatus } from "./status.jsx";
 
 const PAGES = [
-  { id: "overview", label: "Overview", title: "Inflation Portfolio Strategy", icon: LayoutGrid, view: Overview, period: true, basis: true },
-  { id: "performance", label: "Performance", title: "Performance", icon: TrendingUp, view: Performance, period: true, basis: true },
-  { id: "risk", label: "Risk", title: "Risk", icon: ShieldAlert, view: Risk, period: true, basis: true },
-  { id: "inflation", label: "Inflation", title: "Inflation regimes", icon: Flame, view: Inflation, basis: true },
-  { id: "allocation", label: "Allocation", title: "Allocation", icon: Scale, view: Allocation },
-  { id: "costs", label: "Costs", title: "Costs and rebalancing", icon: Coins, view: Costs },
-  { id: "etfs", label: "ETF check", title: "ETF implementation", icon: Layers, view: Etfs },
-  { id: "method", label: "Method", title: "Method and data", icon: BookOpen, view: Method },
+  { id: "overview", label: "Overview", icon: LayoutGrid, view: Overview, period: true, basis: true },
+  { id: "performance", label: "Performance", icon: TrendingUp, view: Performance, period: true, basis: true },
+  { id: "risk", label: "Risk", icon: ShieldAlert, view: Risk, period: true, basis: true },
+  { id: "inflation", label: "Inflation", icon: Flame, view: Inflation, basis: true },
+  { id: "allocation", label: "Allocation", icon: Scale, view: Allocation },
+  { id: "costs", label: "Costs", icon: Coins, view: Costs },
+  { id: "etfs", label: "ETF check", icon: Layers, view: Etfs },
+  { id: "method", label: "Method", icon: BookOpen, view: Method, months: false },
 ];
 const PERIODS = [
-  { value: "full", label: "Full sample" },
+  { value: "full", label: "Full" },
   { value: "ins", label: "In-sample" },
   { value: "oos", label: "Out-of-sample" },
 ];
@@ -74,10 +75,10 @@ function TopProgress({ active }) {
 }
 
 const keyOf = (a) => JSON.stringify(toRequest(a));
-const SOURCES = [["french", "French"], ["cpi", "FRED"], ["etf", "Yahoo"]];
 
-export default function App({ fresh, answered, send }) {
+export default function App({ fresh, answered, send, live }) {
   const [page, setPage] = useState("overview");
+  const [statusOpen, setStatusOpen] = useState(false);
   const [period, setPeriod] = useState("full");
   const [basis, setBasis] = useState("gross");
   const [panel, setPanel] = useState(() => window.innerWidth >= 1340);
@@ -151,8 +152,23 @@ export default function App({ fresh, answered, send }) {
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
   }, [page]);
+  // The status menu opens with a fresh connection test, unless one ran in the last minute.
+  const ping = () => request(latest.current, { quiet: true, ping: true });
+  useEffect(() => {
+    if (!statusOpen || live?.pinging) return;
+    const last = Math.max(0, ...Object.values(live?.sources ?? {}).map((s) => s.ping?.at ?? 0));
+    if ((live?.now ?? 0) - last > 60) ping();
+  }, [statusOpen]);
+  // While a test runs, ask for its result.
+  useEffect(() => {
+    if (!live?.pinging) return undefined;
+    const timer = setTimeout(() => {
+      if (!dirty.current) request(latest.current, { quiet: true });
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [live]);
 
-  const defaults = { ...doc.limits.defaults, weight: doc.assumptions.weightCal };
+  const defaults = { ...doc.limits.defaults, weight: doc.assumptions.weightCal };   // the notebook settings
   const preset = (p) => {
     const a = { ...defaults, ...p.a };
     if (p.a.years) a.years = [p.a.years[0], doc.limits.years[1]];
@@ -162,9 +178,12 @@ export default function App({ fresh, answered, send }) {
   const stale = useLag(pending, 220);
   const current = PAGES.find((p) => p.id === page);
   const View = current.view;
-  const a = doc.assumptions;
   const T = doc.dates.length - 1;
   const window_ = period === "ins" && current.period ? [0, doc.splitIndex] : period === "oos" && current.period ? [doc.splitIndex, T] : [0, T];
+
+  // The months on screen. The ETF check has its own, shorter history.
+  const etfDates = page === "etfs" ? doc.etf?.dates : null;
+  const months = etfDates ? `${mon(etfDates[1])} – ${mon(etfDates[etfDates.length - 1])}` : spanLabel(doc.dates, window_[0], window_[1]);
 
   const exportCsv = () => {
     const head = ["month", "portfolio_gross", "portfolio_net", "market", "energy", "food", "cpi_yoy", "high_inflation"];
@@ -179,7 +198,7 @@ export default function App({ fresh, answered, send }) {
           <span className="brand-mark">AK</span>
           <span className="hide-narrow">
             <div className="brand-name">Inflation Portfolio</div>
-            <div className="brand-sub">Group AK · Nova SBE</div>
+            <div className="brand-sub">Group AK, Nova SBE</div>
           </span>
         </div>
         <nav className="nav" aria-label="Pages">
@@ -191,54 +210,26 @@ export default function App({ fresh, answered, send }) {
             </button>
           ))}
         </nav>
-        <div className="side-foot">
-          <div className="status"><i />Data to {mon(doc.dates[T])}</div>
-          <div className="sources">
-            {SOURCES.map(([key, name]) => {
-              const state = doc.sources?.[key] ?? "ready";
-              const tone = state === "ready" ? "ok" : state === "loading" ? "wait" : "fail";
-              return <span key={key} className={tone} title={state === "ready" ? `${name}: loaded` : state === "loading" ? `${name}: loading` : `${name}: no answer`}><i />{name}</span>;
-            })}
-          </div>
-        </div>
       </aside>
 
       <div className="main">
         <header className="top">
           <div className="crumb">
-            <span className="hide-narrow">Inflation Portfolio</span>
-            <span>/</span>
             <b><Swap>{current.label}</Swap></b>
-            <AnimatePresence>
-              {pending && (
-                <motion.span className="busy" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: dur.fast }}>
-                  <LoaderCircle className="spin" size={14} />Updating
-                </motion.span>
-              )}
-            </AnimatePresence>
+            {current.months !== false && <span className="chip"><Swap>{months}</Swap></span>}
           </div>
           {current.period && <Segmented options={PERIODS} value={period} onChange={setPeriod} label="Period" />}
           {current.basis && <Segmented options={BASES} value={basis} onChange={setBasis} label="Returns" />}
-          <Button onClick={exportCsv}><Download size={14} />Export</Button>
+          <Button onClick={exportCsv} title="Download the growth of 1 as CSV"><Download size={14} /><span className="btn-label">Export</span></Button>
           <Button aria-pressed={panel} title="Assumptions" onClick={() => setPanel((v) => !v)}>
-            <SlidersHorizontal size={14} />{!panel && <span className="hide-narrow">Assumptions</span>}
+            <SlidersHorizontal size={14} />{!panel && <span className="btn-label">Assumptions</span>}
           </Button>
           <TopProgress active={pending} />
         </header>
         <motion.div className="content" ref={scroller} layoutScroll>
           <AnimatePresence mode="wait" initial>
             <motion.div key={page} className={`page ${stale ? "stale" : ""}`} aria-busy={pending} variants={pageVariants} initial="hidden" animate="show" exit={{ opacity: 0, transition: { duration: dur.instant } }}>
-              <header className="page-head">
-                <TextReveal text={current.title} className="h1" />
-                <div className="chips">
-                  <span className="chip"><i style={{ background: C.energy }} />Energy <b>{a.weight}%</b></span>
-                  <span className="chip"><i style={{ background: C.food }} />Food <b>{100 - a.weight}%</b></span>
-                  <span className="chip">{FREQS.find((f) => f.value === a.freq).label}</span>
-                  <span className="chip"><b>{a.tc} bps</b></span>
-                  <span className="chip"><Swap>{spanLabel(doc.dates, window_[0], window_[1])}</Swap></span>
-                </div>
-              </header>
-              <View doc={doc} view={doc[basis]} basis={basis} period={current.period ? period : "full"} range={window_} go={setPage} change={change} pending={pending} retry={() => request(draft, { retry: true })} />
+              <View doc={doc} view={doc[basis]} basis={basis} period={current.period ? period : "full"} range={window_} go={setPage} change={change} pending={pending} retry={() => request(draft, { retry: true })} status={() => setStatusOpen(true)} />
             </motion.div>
           </AnimatePresence>
         </motion.div>
@@ -251,32 +242,27 @@ export default function App({ fresh, answered, send }) {
               doc={doc}
               draft={draft}
               change={change}
-              isDefault={same(draft, defaults)}
               close={() => setPanel(false)}
-              reset={() => apply(defaults)}
               view={PRESETS.find((p) => same(draft, preset(p)))?.id ?? null}
               setView={(id) => apply(preset(PRESETS.find((p) => p.id === id)))}
             />
           </motion.aside>
         )}
       </AnimatePresence>
+      <LiveStatus live={live} doc={doc} open={statusOpen} setOpen={setStatusOpen} ping={ping} />
     </div>
   );
 }
 
-function Assumptions({ doc, draft, change, isDefault, reset, close, view, setView }) {
+function Assumptions({ doc, draft, change, close, view, setView }) {
   const [minYear, maxYear] = doc.limits.years;
   const gap = doc.limits.minYears;
   const weight = draft.calibrated ? doc.assumptions.weightCal : draft.weight ?? doc.assumptions.weightCal;
-  const T = doc.dates.length - 1;
   return (
     <div className="panel">
       <div className="panel-head">
         <span className="panel-title">Assumptions</span>
-        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <Badge tone={isDefault ? "" : "info"}>{isDefault ? "Notebook" : "Changed"}</Badge>
-          <Button variant="ghost square" aria-label="Close assumptions" onClick={close}><X size={15} /></Button>
-        </span>
+        <Button variant="ghost square" aria-label="Close assumptions" onClick={close}><X size={15} /></Button>
       </div>
 
       <Select
@@ -319,8 +305,8 @@ function Assumptions({ doc, draft, change, isDefault, reset, close, view, setVie
         </div>
         <div className="field">
           <div className="field-row">
-            <span className="field-label">Weight from volatility rule</span>
-            <Switch label="Weight from volatility rule" checked={draft.calibrated} onChange={(calibrated) => change({ calibrated, weight })} />
+            <span className="field-label">Volatility rule</span>
+            <Switch label="Weight from the volatility rule" checked={draft.calibrated} onChange={(calibrated) => change({ calibrated, weight })} />
           </div>
           <div className="field-row">
             <span className="field-label">Energy / Food</span>
@@ -335,7 +321,7 @@ function Assumptions({ doc, draft, change, isDefault, reset, close, view, setVie
       <div className="group">
         <div className="field">
           <div className="field-row">
-            <span className="field-label">Trading costs</span>
+            <span className="field-label">Costs</span>
             <Stepper label="trading costs" min={0} max={50} step={5} value={draft.tc} format={(v) => `${v} bps`} onChange={(tc) => change({ tc }, 140)} />
           </div>
         </div>
@@ -346,14 +332,6 @@ function Assumptions({ doc, draft, change, isDefault, reset, close, view, setVie
           </div>
         </div>
       </div>
-
-      <div className="group">
-        <KV label="In-sample">{spanLabel(doc.dates, 0, doc.splitIndex)}</KV>
-        <KV label="Out-of-sample">{spanLabel(doc.dates, doc.splitIndex, T)}</KV>
-        <KV label="Months">{T}</KV>
-      </div>
-
-      <Button variant="primary block" disabled={isDefault} onClick={reset}><RotateCcw size={15} />Reset to notebook settings</Button>
     </div>
   );
 }

@@ -179,6 +179,7 @@ assert store.status("etf") == "ConnectionError"
 store.start()
 assert store._jobs["etf"] is failed                        # left alone for RETRY_AFTER seconds
 assert json.loads(store.page(request))["etf"] == {"error": "ConnectionError"}
+assert store.live()["sources"]["etf"]["state"] == "failed" and store.live()["sources"]["etf"]["error"] == "ConnectionError"
 s.load_etfs = real
 store.retry()
 store.start()
@@ -192,14 +193,41 @@ else:
     raise AssertionError("the page asked for ahead of time was not calculated")
 print("store.py: background loading, kept pages, retry after a failure, pages prepared ahead")
 
+# store.py: what the status menu shows, and the connection test.
+live = store.live()
+french = live["sources"]["french"]
+assert set(live["sources"]) == set(store.SOURCES) and all(entry["state"] == "ready" for entry in live["sources"].values())
+assert french["rows"] == len(store.value("french")) and (french["first"], french["last"]) == ("1960-01", "2026-06") and french["seconds"] >= 0
+assert live["sources"]["cpi"]["route"] == "FRED" and live["sources"]["etf"]["first"] == "1999-02"
+assert not live["pinging"] and page["seconds"] > 0
+assert "ping" not in french
+assert store.ping() and not store.ping()                   # a second test right away is turned down
+for _ in range(200):
+    if not store.pinging():
+        break
+    time.sleep(0.05)
+tests = {name: store.live()["sources"][name]["ping"] for name in store.SOURCES}
+assert all(t["ok"] and t["ms"] >= 0 for t in tests.values()) and tests["french"]["code"] == 200 and tests["etf"]["code"] is None, tests
+real = s.ping
+s.ping = closed
+store._pinged = 0.0
+assert store.ping()
+for _ in range(200):
+    if not store.pinging():
+        break
+    time.sleep(0.05)
+assert store.live()["sources"]["cpi"]["ping"] == {**store.live()["sources"]["cpi"]["ping"], "ok": False, "error": "ConnectionError"}
+s.ping = real
+print("store.py: status of the downloads, connection test")
+
 # app.py: a loading status first, then the numbers, then an answer to changed assumptions.
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 
-def sent(at):
+def sent(at, part="payload"):
     """The JSON the script handed to the page."""
     element = next(el for el in at.main if getattr(el, "type", "") == "component_instance")
-    return json.loads(json.loads(element.proto.json_args)["payload"])
+    return json.loads(json.loads(element.proto.json_args)[part])
 
 
 store._pages.clear()
@@ -215,4 +243,16 @@ assert not at.exception and sent(at)["assumptions"]["freq"] == "A" and sent(at)[
 at.session_state["dashboard"] = "junk"
 at.run()
 assert not at.exception and sent(at)["assumptions"]["freq"] == "Q"
-print("app.py: loading status, numbers, changed assumptions")
+assert sent(at, "live")["sources"]["french"]["state"] == "ready" and sent(at, "live")["sources"]["cpi"]["ping"]["ok"] is False
+store._pinged = 0.0
+at.session_state["dashboard"] = {"a": {}, "n": 3, "ping": True}
+at.run()
+at.run()                                                   # the same request again starts no second test
+for _ in range(200):
+    if not store.pinging():
+        break
+    time.sleep(0.05)
+at.session_state["dashboard"] = {"a": {}, "n": 4}
+at.run()
+assert not at.exception and all(sent(at, "live")["sources"][name]["ping"]["ok"] for name in store.SOURCES)
+print("app.py: loading status, numbers, changed assumptions, connection test")

@@ -1,13 +1,11 @@
 // Inflation, Allocation, Costs, ETF check and Method.
-import { useState } from "react";
-import { motion } from "motion/react";
-import { ExternalLink, RotateCcw } from "lucide-react";
+import { Activity, ExternalLink, RotateCcw } from "lucide-react";
 import {
-  C, NAMES, isNum, mon, money, num, num2, num4, pct, pct1, pp, ratio, rebase, runs, signed, spct, spring, sub, tnum, tpct,
+  C, NAMES, isNum, money, num, num2, num4, pct, pct1, pp, ratio, rebase, runs, signed, spct, sub, tnum, tpct,
 } from "./lib.js";
-import { BarList, Bars, Donut, LineChart, Scatter, Waterfall } from "./charts.jsx";
+import { BarList, Bars, LineChart, Ring, Scatter, Waterfall } from "./charts.jsx";
 import { Badge, Button, Card, Counter, Delta, KV, Legend, Skeleton, Stat } from "./ui.jsx";
-import { FREQS, MEASURES, RULES, Status, Vs } from "./parts.jsx";
+import { FREQS, MEASURES, Mark, RULES, Span, Vs, useWindow } from "./parts.jsx";
 
 const FOUR = ["portfolio", "energy", "food", "mkt"];
 
@@ -35,13 +33,14 @@ function Missing({ state, name, note, retry, pending }) {
 }
 
 export function Inflation({ doc, view, retry, pending }) {
+  const win = useWindow([0, doc.dates.length - 1]);
   const inf = view.inflation;
   if (!inf || !doc.infl) {
     return <Missing state={doc.sources?.cpi} name="CPI data" note={doc.cpiNote} retry={retry} pending={pending} />;
   }
   const threshold = doc.assumptions.threshold / 100;
   const bands = runs(doc.high).map((r) => ({ ...r, tone: "warn" }));
-  const rel = ratio(rebase(view.growth, 0), rebase(doc.growth.mkt, 0));
+  const rel = ratio(rebase(view.growth, win.shown[0]), rebase(doc.growth.mkt, win.shown[0]));
   const reg = inf.regimes;
   // Both regimes on one scale, so the bars can be compared across them.
   const shared = FOUR.flatMap((who) => [reg[who].high, reg[who].low]).filter(isNum);
@@ -56,41 +55,53 @@ export function Inflation({ doc, view, retry, pending }) {
   const tally = (list) => `${list.filter((p) => p.y > 0).length} of ${list.length}`;
   const hot = points.filter((p) => p.x > threshold);
   const calm = points.filter((p) => p.x <= threshold);
+  const leadHigh = sub(reg.portfolio.high, reg.mkt.high);
+  const leadLow = sub(reg.portfolio.low, reg.mkt.low);
+  const toneOf = (v) => (!isNum(v) || Math.abs(v) < 5e-4 ? null : v > 0 ? "up" : "down");
 
   return (
     <>
-      <div className="stats boxed">
-        <Stat label="High-inflation months" value={inf.count} format={(v) => String(v)} sub={<span>{pct(inf.share, 0)} of {inf.months}</span>} />
-        <Stat label="High-inflation return" value={reg.portfolio.high} format={(v) => pct(v, 1)} sub={<Vs value={sub(reg.portfolio.high, reg.mkt.high)} digits={1} />} />
-        <Stat label="Low-inflation return" value={reg.portfolio.low} format={(v) => pct(v, 1)} sub={<Vs value={sub(reg.portfolio.low, reg.mkt.low)} digits={1} />} />
-        <Stat label="Real return p.a." value={inf.real.portfolio} format={(v) => pct(v, 1)} sub={<Vs value={sub(inf.real.portfolio, inf.real.mkt)} digits={1} />} />
-        <Stat label="Inflation p.a." value={inf.real.inflation} format={(v) => pct(v, 1)} sub={<span>CPI, sample average</span>} />
+      <div className="stats boxed" style={{ "--n": 5 }}>
+        <Stat label="High-inflation months" value={inf.count} format={(v) => String(v)} sub={<span>{pct(inf.share, 0)} of months</span>} />
+        <Stat label="Lead, high inflation" title="Return p.a. minus the market's in high-inflation months" value={leadHigh} format={(v) => pp(v, 1)} tone={toneOf(leadHigh)} sub={<span>vs market</span>} />
+        <Stat label="Lead, low inflation" title="Return p.a. minus the market's in all other months" value={leadLow} format={(v) => pp(v, 1)} tone={toneOf(leadLow)} sub={<span>vs market</span>} />
+        <Stat label="Real return" title="Annualised return after inflation" value={inf.real.portfolio} format={(v) => pct(v, 1)} sub={<Vs value={sub(inf.real.portfolio, inf.real.mkt)} digits={1} />} />
+        <Stat label="Inflation" title="Average annual CPI inflation over the sample" value={inf.real.inflation} format={(v) => pct(v, 1)} sub={<span>CPI p.a.</span>} />
       </div>
 
       <Card
-        title="Inflation"
-        sub="CPI, change on a year earlier"
-        tools={<Legend items={[{ label: "CPI", color: C.warn }, { label: "High-inflation months", color: C.warn, box: true, opacity: 0.35 }]} />}
+        title="CPI"
+        sub="Change on a year earlier"
+        tools={(
+          <>
+            <Span dates={doc.dates} win={win} />
+            <Legend items={[{ label: "High-inflation months", color: C.warn, box: true, opacity: 0.35 }]} />
+          </>
+        )}
       >
         <LineChart
           x={doc.dates}
+          domain={win.shown}
+          onZoom={win.set}
           height={220}
           zero
           label="CPI inflation year on year"
           yFormat={tpct}
           tipFormat={(v) => pct(v, 1)}
           bands={bands}
-          hlines={[{ y: threshold, label: `Threshold ${pct(threshold, 1)}` }]}
+          hlines={[{ y: threshold, label: "Threshold", side: "left" }]}
           series={[{ key: "cpi", label: "CPI", color: C.warn, values: doc.infl }]}
         />
         <div className="card-head" style={{ padding: "8px 0 0" }}>
           <div className="card-titles">
             <h2 className="card-title">Portfolio relative to market</h2>
-            <span className="card-sub">Rising means the portfolio gains on the market</span>
+            <span className="card-sub">Rising: ahead of the market</span>
           </div>
         </div>
         <LineChart
           x={doc.dates}
+          domain={win.shown}
+          onZoom={win.set}
           height={220}
           label="Portfolio relative to market"
           yFormat={tnum}
@@ -102,28 +113,22 @@ export function Inflation({ doc, view, retry, pending }) {
       </Card>
 
       <div className="cols">
-        <Card title="Return by regime" sub="Per year">
+        <Card title="Regimes" sub="Return p.a.">
           <div className="stack">
-            {[["high", "High inflation", inf.count], ["low", "Low inflation", inf.months - inf.count]].map(([k, name, months]) => (
+            {[["high", "High inflation"], ["low", "Low inflation"]].map(([k, name]) => (
               <div key={k}>
-                <div className="field-row" style={{ marginBottom: 8 }}>
-                  <span className="field-value">{name}, {months} months</span>
-                  <Vs value={sub(reg.portfolio[k], reg.mkt[k])} digits={1} />
-                </div>
+                <div className="field-value" style={{ marginBottom: 8 }}>{name}</div>
                 <BarList sign={false} domain={shared} format={(v) => spct(v, 1)} rows={FOUR.map((who) => ({ key: who, label: NAMES[who], value: reg[who][k], color: C[who] }))} />
               </div>
             ))}
           </div>
         </Card>
-        <Card title="Inflation episodes" sub="Total return over the episode">
+        <Card title="Episodes" sub="Total return">
           {inf.episodes.length === 0 && <div className="empty">No episode inside this sample</div>}
           <div className="stack">
             {inf.episodes.map((e) => (
               <div key={e.label}>
-                <div className="field-row" style={{ marginBottom: 8 }}>
-                  <span className="field-value">{e.label}</span>
-                  <Vs value={sub(e.portfolio, e.mkt)} digits={0} />
-                </div>
+                <div className="field-value" style={{ marginBottom: 8 }}>{e.label}</div>
                 <BarList sign={false} format={(v) => spct(v, 0)} rows={FOUR.map((k) => ({ key: k, label: NAMES[k], value: e[k], color: C[k] }))} />
               </div>
             ))}
@@ -131,7 +136,7 @@ export function Inflation({ doc, view, retry, pending }) {
         </Card>
       </div>
 
-      <Card title="Calendar years" sub="Inflation against the lead over the market" flush>
+      <Card title="Years" sub="Inflation against the lead over the market" flush>
         <div className="inner-split">
           <div style={{ padding: "0 18px 12px", minWidth: 0 }}>
             <Scatter
@@ -158,8 +163,8 @@ export function Inflation({ doc, view, retry, pending }) {
           </div>
           <div className="aside" style={{ padding: "10px 16px" }}>
             <div className="side-label" style={{ padding: "0 0 6px" }}>Years ahead of the market</div>
-            <KV label="Inflation above threshold">{hot.length ? tally(hot) : "–"}</KV>
-            <KV label="Inflation at or below">{calm.length ? tally(calm) : "–"}</KV>
+            <KV label="Above threshold">{hot.length ? tally(hot) : "–"}</KV>
+            <KV label="At or below">{calm.length ? tally(calm) : "–"}</KV>
             <div style={{ marginTop: 12 }}>
               <Legend items={[{ label: "Ahead", color: C.up, box: true }, { label: "Behind", color: C.down, box: true }]} />
             </div>
@@ -172,6 +177,7 @@ export function Inflation({ doc, view, retry, pending }) {
 
 // ---------- Allocation ----------
 export function Allocation({ doc }) {
+  const drift = useWindow([0, doc.dates.length - 1], (r) => [Math.max(r[0], r[1] - 120), r[1]]);
   const a = doc.assumptions;
   const w = a.weight;
   const cv = doc.curve;
@@ -193,42 +199,41 @@ export function Allocation({ doc }) {
     ...tens.map((k) => dot("oos", k)),
     ...tens.map((k) => dot("ins", k, k === 0 ? { label: "Food" } : k === 100 ? { label: "Energy" } : {})),
     dot("oos", w, { r: 6, ring: true }),
-    dot("ins", w, { r: 6, ring: true, label: `${w}% energy` }),
+    dot("ins", w, { r: 6, ring: true, label: "Target" }),
     { key: "mkt-oos", x: cv.oos.mkt.vol, y: cv.oos.mkt.ret, color: C.fg3, r: 5, market: "oos", label: "Market, out-of-sample", faint: true },
     { key: "mkt-ins", x: cv.ins.mkt.vol, y: cv.ins.mkt.ret, color: C.fg, r: 5, market: "ins", label: "Market" },
   ];
   const partName = { ins: "In-sample", oos: "Out-of-sample" };
-  const vline = w > 0 && w < 100 ? [{ i: w, label: `${w}% energy` }] : [];
+  const vline = w > 0 && w < 100 ? [{ i: w, label: "Target" }] : [];
 
   return (
     <>
       <div className="cols">
-        <Card title="Target weights" sub={a.calibrated ? "Set by the volatility rule" : "Set by hand"}>
+        <Card title="Target weights" sub={a.calibrated ? "Volatility rule" : "Manual"}>
           <div className="hero">
-            <Donut parts={[{ key: "energy", value: w, color: C.energy }, { key: "food", value: 100 - w, color: C.food }]}>
-              <div className="gauge-label">Energy</div>
-              <div className="donut-value"><Counter value={w} format={(v) => `${v}%`} /></div>
-            </Donut>
-            <div className="hero-parts">
-              <div className="hero-part"><span><i style={{ background: C.energy }} />Energy</span><b className="hero-num"><Counter value={w} format={(v) => `${v}%`} /></b></div>
-              <div className="hero-part"><span><i style={{ background: C.food }} />Food</span><b className="hero-num"><Counter value={100 - w} format={(v) => `${v}%`} /></b></div>
+            <div className="alloc">
+              <Ring value={w} colors={[C.energy, C.food]}>
+                <div className="ring-value"><Counter value={w} format={(v) => `${v}%`} /></div>
+                <div className="ring-label">Energy</div>
+              </Ring>
+              <Legend items={[{ label: "Energy", color: C.energy, box: true }, { label: "Food", color: C.food, box: true }]} />
             </div>
-          </div>
-          <div>
-            <div>
-              <KV label="Rule result">
-                {a.feasible ? `${a.weightCal}% energy` : <Badge tone="watch">No weight meets the rule</Badge>}
-              </KV>
-              <KV label="Portfolio volatility, in-sample">{pct(cv.ins.vol[w])}</KV>
-              <KV label="Market volatility, in-sample">{pct(cv.mktVol)}</KV>
-              <KV label="Portfolio volatility, out-of-sample">{pct(cv.oos.vol[w])}</KV>
-              <KV label="Market volatility, out-of-sample">{pct(cv.oos.mkt.vol)}</KV>
+            <div className="hero-side">
+              <table className="table tight inset">
+                <thead><tr><th>Volatility p.a.</th><th>In-sample</th><th>Out-of-sample</th></tr></thead>
+                <tbody>
+                  <tr><td>Portfolio</td><td>{pct(cv.ins.vol[w])}</td><td>{pct(cv.oos.vol[w])}</td></tr>
+                  <tr><td>Market</td><td>{pct(cv.mktVol)}</td><td>{pct(cv.oos.mkt.vol)}</td></tr>
+                </tbody>
+              </table>
+              {!a.calibrated && <KV label="Rule would set">{a.feasible ? `${a.weightCal}% energy` : "no weight"}</KV>}
+              {a.calibrated && !a.feasible && <KV label="Rule"><Badge tone="watch">No weight qualifies</Badge></KV>}
             </div>
           </div>
         </Card>
         <Card
-          title="Volatility by energy weight"
-          sub="Shaded: weights the rule allows"
+          title="Volatility by weight"
+          sub="Shaded: allowed by the rule"
           tools={<Legend items={[{ label: "In-sample", color: C.portfolio }, { label: "Out-of-sample", color: C.mkt, dashed: true }]} />}
         >
           <LineChart
@@ -252,7 +257,7 @@ export function Allocation({ doc }) {
 
       <Card
         title="Risk and return by weight"
-        sub="Every mix from 100% food to 100% energy"
+        sub="Food to energy in steps of 1%"
         tools={<Legend items={[{ label: "In-sample", color: C.portfolio }, { label: "Out-of-sample", color: C.mkt, dashed: true }]} />}
       >
         <Scatter
@@ -275,7 +280,7 @@ export function Allocation({ doc }) {
       </Card>
 
       <div className="cols">
-        <Card title="Sharpe ratio by energy weight" tools={<Legend items={[{ label: "In-sample", color: C.portfolio }, { label: "Out-of-sample", color: C.mkt, dashed: true }]} />}>
+        <Card title="Sharpe by weight" tools={<Legend items={[{ label: "In-sample", color: C.portfolio }, { label: "Out-of-sample", color: C.mkt, dashed: true }]} />}>
           <LineChart
             x={cv.weights}
             height={240}
@@ -284,17 +289,18 @@ export function Allocation({ doc }) {
             xLabel={head}
             yFormat={tnum}
             tipFormat={num2}
-            vlines={vline}
+            vlines={vline.map((v) => ({ ...v, low: true }))}
             series={[
               { key: "oos", label: "Out-of-sample", color: C.mkt, values: cv.oos.sharpe, dashed: true },
               { key: "ins", label: "In-sample", color: C.portfolio, values: cv.ins.sharpe },
             ]}
           />
         </Card>
-        <Card title="Weight drift" sub="Energy share, last 10 years">
+        <Card title="Drift" sub="Energy share" tools={<Span dates={doc.dates} win={drift} />}>
           <LineChart
             x={doc.dates}
-            domain={[Math.max(0, doc.dates.length - 121), doc.dates.length - 1]}
+            domain={drift.shown}
+            onZoom={drift.set}
             height={240}
             label="Energy weight over time"
             yFormat={tpct}
@@ -309,8 +315,15 @@ export function Allocation({ doc }) {
 }
 
 // ---------- Costs ----------
+const BY_FREQ = [
+  ["turnover", "Turnover", (v) => pct(v, 1)],
+  ["ret", "Return", pct],
+  ["vol", "Volatility", pct],
+  ["sharpe", "Sharpe", num2],
+  ["mdd", "Max drawdown", pct],
+];
+
 export function Costs({ doc, change }) {
-  const [active, setActive] = useState(null);
   const att = doc.attribution;
   const costs = doc.costs;
   const a = doc.assumptions;
@@ -319,92 +332,70 @@ export function Costs({ doc, change }) {
     { key: "energy", label: "Energy", value: att.energy, hint: `${w}% of the sector's return` },
     { key: "food", label: "Food", value: att.food, hint: `${100 - w}% of the sector's return` },
     { key: "drift", label: "Drift", value: att.drift, hint: "Weights move between rebalancing dates" },
-    { key: "gross", label: "Gross", value: att.gross, total: true, hint: "Return p.a. before costs" },
-    { key: "costs", label: "Costs", value: att.costs, hint: `${a.tc} bps on ${pct(costs.turnover, 1)} turnover a year` },
-    { key: "net", label: "Net", value: att.net, total: true, hint: "Return p.a. after costs" },
+    { key: "gross", label: "Gross", value: att.gross, total: true, hint: "Before costs" },
+    { key: "costs", label: "Costs", value: att.costs, hint: `${a.tc} bps on ${pct(costs.turnover, 1)} turnover` },
+    { key: "net", label: "Net", value: att.net, total: true, hint: "After costs" },
   ];
   const sens = costs.sensitivity;
-  const at = sens.findIndex((s) => s.bps === a.tc);
+  const at = sens.findIndex((row) => row.bps === a.tc);
   const years = costs.turnoverYears;
   const even = isNum(costs.breakeven) && costs.breakeven > 0 ? costs.breakeven : null;
 
   return (
     <>
-      <div className="stats boxed">
-        <Stat label="Gross return p.a." value={att.gross} format={pct} sub={<Vs value={att.gross - att.market} />} />
-        <Stat label="Net return p.a." value={att.net} format={pct} sub={<Vs value={att.net - att.market} />} />
-        <Stat label="Cost drag p.a." value={att.costs} format={(v) => pp(v)} sub={<span>{a.tc} bps on turnover</span>} />
-        <Stat label="Turnover p.a." value={costs.turnover} format={(v) => pct(v, 1)} sub={<span>{FREQS.find((f) => f.value === a.freq).label} rebalancing</span>} />
-        <Stat label="Break-even costs" value={even} format={(v) => (isNum(v) ? `${num(v, 0)} bps` : "–")} sub={<span>{even ? "Net equals market" : "Gross below market"}</span>} />
-      </div>
-
-      <Card title="Where the return comes from" sub="Return p.a., full sample" flush>
-        <div className="inner-split">
-          <div style={{ padding: "0 18px 12px", minWidth: 0 }}>
-            <Waterfall
-              height={300}
-              label="Return by source"
-              steps={steps}
-              format={tpct}
-              totalFormat={pct}
-              stepFormat={(v) => pp(v)}
-              hline={{ y: att.market, label: `Market ${pct(att.market)}` }}
-              active={active}
-              onActive={setActive}
-            />
-          </div>
-          <div className="aside">
-            <div className="rows" onPointerLeave={() => setActive(null)}>
-              {steps.map((s) => (
-                <div key={s.key} className="row" aria-pressed={active === s.key} onPointerEnter={() => setActive(s.key)}>
-                  <span className="row-main">
-                    <div className="row-title">{s.label}</div>
-                    <div className="row-sub">{s.hint}</div>
-                  </span>
-                  <span className={`row-value ${s.total ? "" : s.value >= 0 ? "up-text" : "down-text"}`}>{s.total ? pct(s.value) : pp(s.value)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+      <Card title="Return by source" sub="Per year">
+        <Waterfall
+          height={300}
+          label="Return by source"
+          steps={steps}
+          format={tpct}
+          totalFormat={pct}
+          stepFormat={(v) => pp(v)}
+          hline={{ y: att.market, label: `Market ${pct(att.market)}` }}
+        />
       </Card>
 
-      <Card title="Rebalancing frequency" sub="Net of costs, full sample">
-        <div className="picks">
-          {FREQS.map((f) => {
-            const r = costs.byFreq[f.value];
-            return (
-              <motion.button key={f.value} type="button" className="pick" aria-pressed={a.freq === f.value} onClick={() => change({ freq: f.value })} whileTap={{ scale: 0.98 }} transition={spring.responsive}>
-                <span className="pick-title">{f.label}{a.freq === f.value && <Badge tone="info">Current</Badge>}</span>
-                <span>
-                  <KV label="Turnover p.a.">{pct(r.turnover, 1)}</KV>
-                  <KV label="Net return">{pct(r.ret)}</KV>
-                  <KV label="Volatility">{pct(r.vol)}</KV>
-                  <KV label="Sharpe ratio">{num2(r.sharpe)}</KV>
-                  <KV label="Max drawdown">{pct(r.mdd)}</KV>
-                </span>
-              </motion.button>
-            );
-          })}
+      <Card title="Rebalancing" sub="Net of costs" flush>
+        <div className="table-scroll">
+          <table className="table pick-table">
+            <thead>
+              <tr>
+                <th />
+                {FREQS.map((f) => (
+                  <th key={f.value}>
+                    <button type="button" className="col-pick" aria-pressed={a.freq === f.value} onClick={() => change({ freq: f.value })}>{f.label}</button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {BY_FREQ.map(([key, name, f]) => (
+                <tr key={key}>
+                  <td>{name}</td>
+                  {FREQS.map((q) => <td key={q.value} className={a.freq === q.value ? "" : "muted"}>{f(costs.byFreq[q.value][key])}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </Card>
 
       <div className="cols">
-        <Card title="Net return by cost level" sub="Other settings unchanged">
+        <Card title="Cost levels" sub={even ? `Net return p.a., break-even at ${num(even, 0)} bps` : "Net return p.a."}>
           <LineChart
-            x={sens.map((s) => s.bps)}
+            x={sens.map((row) => row.bps)}
             height={240}
             label="Net return for trading costs from 0 to 50 basis points"
-            xTicks={sens.map((s, i) => ({ i, label: `${s.bps} bps` })).filter((t) => t.i % 2 === 0)}
+            xTicks={sens.map((row, i) => ({ i, label: `${row.bps} bps` })).filter((t) => t.i % 2 === 0)}
             xLabel={(i) => `${sens[i].bps} bps`}
             yFormat={tpct}
             tipFormat={pct}
             hlines={[{ y: att.market, label: "Market" }]}
             vlines={at > 0 ? [{ i: at, label: "Current" }] : []}
-            series={[{ key: "net", label: "Net return", color: C.portfolio, values: sens.map((s) => s.net) }]}
+            series={[{ key: "net", label: "Net return", color: C.portfolio, values: sens.map((row) => row.net) }]}
           />
         </Card>
-        <Card title="Turnover by year" sub="Share of the portfolio traded">
+        <Card title="Turnover" sub="By year">
           <Bars
             height={240}
             label="Turnover per calendar year"
@@ -416,28 +407,6 @@ export function Costs({ doc, change }) {
           />
         </Card>
       </div>
-
-      <Card title="Before and after costs" sub="Full sample" flush>
-        <div className="table-scroll">
-          <table className="table tight">
-            <thead><tr><th /><th>Gross</th><th>Net of costs</th><th>Difference</th></tr></thead>
-            <tbody>
-              {MEASURES.map((m) => {
-                const row = costs.table[m.key];
-                const d = sub(row.net, row.gross);
-                return (
-                  <tr key={m.key}>
-                    <td>{m.label}</td>
-                    <td>{m.f(row.gross)}</td>
-                    <td>{m.f(row.net)}</td>
-                    <td className="muted">{m.f === pct ? pp(d, 3) : signed(d, 3)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
     </>
   );
 }
@@ -447,11 +416,12 @@ const ETF_ERRORS = { overlap: "This sample ends before XLE and XLP have two year
 
 export function Etfs({ doc, pending, retry }) {
   const e = doc.etf;
+  const win = useWindow([0, (e?.dates?.length ?? 2) - 1]);
   if (!e) {
     return (
       <>
-        <div className="stats boxed">
-          {[0, 1, 2, 3, 4].map((k) => <div key={k} className="stat"><Skeleton width="70%" height={12} delay={k * 0.08} /><Skeleton width="55%" height={24} delay={k * 0.08} /><Skeleton width="45%" height={12} delay={k * 0.08} /></div>)}
+        <div className="stats boxed" style={{ "--n": 4 }}>
+          {[0, 1, 2, 3].map((k) => <div key={k} className="stat"><Skeleton width="70%" height={12} delay={k * 0.08} /><Skeleton width="55%" height={24} delay={k * 0.08} /><Skeleton width="45%" height={12} delay={k * 0.08} /></div>)}
         </div>
         <Card title="Growth of 1" sub="Loading XLE and XLP from Yahoo Finance"><Skeleton height={300} /></Card>
       </>
@@ -465,71 +435,64 @@ export function Etfs({ doc, pending, retry }) {
   }
   const t = e.tracking;
   const perf = e.perf;
-  const last = e.dates.length - 1;
   return (
     <>
-      <div className="stats boxed">
-        <Stat label="Correlation, XLE" value={t.energy.corr} format={num2} sub={<span>Tracking error {pct(t.energy.te, 1)}</span>} />
-        <Stat label="Correlation, XLP" value={t.food.corr} format={num2} sub={<span>Tracking error {pct(t.food.te, 1)}</span>} />
-        <Stat label="Return with ETFs" value={perf.ret.etf} format={pct} sub={<Vs value={perf.ret.etf - perf.ret.french} />} />
-        <Stat label="Volatility with ETFs" value={perf.vol.etf} format={pct} sub={<Vs value={perf.vol.etf - perf.vol.french} good="down" />} />
-        <Stat label="Sharpe with ETFs" value={perf.sharpe.etf} format={num2} sub={<Delta value={perf.sharpe.etf - perf.sharpe.french} text={signed(perf.sharpe.etf - perf.sharpe.french)} />} />
+      <div className="stats boxed" style={{ "--n": 4 }}>
+        <Stat label="Correlation, XLE" value={t.energy.corr} format={num2} sub={<span>With the energy sector</span>} />
+        <Stat label="Tracking error, XLE" value={t.energy.te} format={(v) => pct(v, 1)} sub={<span>Per year</span>} />
+        <Stat label="Correlation, XLP" value={t.food.corr} format={num2} sub={<span>With the food sector</span>} />
+        <Stat label="Tracking error, XLP" value={t.food.te} format={(v) => pct(v, 1)} sub={<span>Per year</span>} />
       </div>
 
       <Card
         title="Growth of 1"
-        sub={`${mon(e.dates[1])} – ${mon(e.dates[last])}, net of costs, same weights and rule`}
-        tools={<Legend items={[{ label: "French portfolios", color: C.portfolio }, { label: "XLE and XLP", color: C.fg }, { label: "Market", color: C.mkt }]} />}
+        sub="Net of costs, same weights and rule"
+        tools={(
+          <>
+            <Span dates={e.dates} win={win} />
+            <Legend items={[{ label: "French portfolios", color: C.portfolio }, { label: "XLE and XLP", color: C.fg }, { label: "Market", color: C.mkt }]} />
+          </>
+        )}
       >
         <LineChart
           x={e.dates}
+          domain={win.shown}
+          onZoom={win.set}
           height={320}
           label="Growth of 1 with French portfolios and with ETFs"
           yFormat={tnum}
           tipFormat={money}
           hlines={[{ y: 1 }]}
           series={[
-            { key: "mkt", label: "Market", color: C.mkt, values: e.curves.mkt, width: 1.5 },
-            { key: "french", label: "French portfolios", color: C.portfolio, values: e.curves.french, area: true },
-            { key: "etf", label: "XLE and XLP", color: C.fg, values: e.curves.etf, width: 1.6 },
+            { key: "mkt", label: "Market", color: C.mkt, values: rebase(e.curves.mkt, win.shown[0]), width: 1.5 },
+            { key: "french", label: "French portfolios", color: C.portfolio, values: rebase(e.curves.french, win.shown[0]), area: true },
+            { key: "etf", label: "XLE and XLP", color: C.fg, values: rebase(e.curves.etf, win.shown[0]), width: 1.6 },
           ]}
         />
       </Card>
 
-      <div className="cols wide-left">
-        <Card title="Measures" sub="ETFs against French portfolios" flush>
-          <div className="table-scroll">
-            <table className="table tight">
-              <thead><tr><th /><th>French</th><th>XLE and XLP</th><th>Difference</th></tr></thead>
-              <tbody>
-                {MEASURES.map((m) => {
-                  const row = perf[m.key];
-                  const d = sub(row.etf, row.french);
-                  return (
-                    <tr key={m.key}>
-                      <td>{m.label}</td>
-                      <td>{m.f(row.french)}</td>
-                      <td>{m.f(row.etf)}</td>
-                      <td>{m.good ? <Delta value={d} text={m.d(d)} good={m.good} /> : <span className="muted">{m.f === pct ? pp(d) : signed(d)}</span>}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-        <Card title="Sector against ETF" sub="Monthly returns" flush>
+      <Card title="Measures" flush>
+        <div className="table-scroll">
           <table className="table tight">
-            <thead><tr><th /><th>Energy, XLE</th><th>Food, XLP</th></tr></thead>
+            <thead><tr><th /><th>French portfolios</th><th>XLE and XLP</th><th>Difference</th><th>Market</th></tr></thead>
             <tbody>
-              <tr><td>Correlation</td><td>{num2(t.energy.corr)}</td><td>{num2(t.food.corr)}</td></tr>
-              <tr><td>Return p.a., French</td><td>{pct(t.energy.french)}</td><td>{pct(t.food.french)}</td></tr>
-              <tr><td>Return p.a., ETF</td><td>{pct(t.energy.etf)}</td><td>{pct(t.food.etf)}</td></tr>
-              <tr><td>Tracking error</td><td>{pct(t.energy.te)}</td><td>{pct(t.food.te)}</td></tr>
+              {MEASURES.map((m) => {
+                const row = perf[m.key];
+                const d = sub(row.etf, row.french);
+                return (
+                  <tr key={m.key}>
+                    <td>{m.label}</td>
+                    <td>{m.f(row.french)}</td>
+                    <td>{m.f(row.etf)}</td>
+                    <td>{m.good ? <Delta value={d} text={m.d(d)} good={m.good} /> : <span className="muted">{m.f === pct ? pp(d) : signed(d)}</span>}</td>
+                    <td className="muted">{m.vs ? m.f(row.mkt) : "–"}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
-        </Card>
-      </div>
+        </div>
+      </Card>
     </>
   );
 }
@@ -566,23 +529,17 @@ const STEPS = [
   ["Inflation", "A month counts as high inflation when CPI is more than the threshold above its level a year earlier."],
 ];
 
-export function Method({ doc }) {
+export function Method({ doc, status }) {
   const table = doc.check.table;
-  const state = (key) => doc.sources?.[key] ?? "ready";
   return (
     <>
-      <Card title="Data" sub="Loaded through the same APIs as the notebook">
+      <Card title="Data" sub="Same APIs as the notebook" tools={<Button onClick={status}><Activity size={14} />Live status</Button>}>
         <div className="cols three">
           {SOURCES.map((s) => (
             <div key={s.name} className="source">
               <div className="source-name">{s.name}<a className="btn ghost square" href={s.url} target="_blank" rel="noreferrer" aria-label={`Open ${s.name}`}><ExternalLink size={14} /></a></div>
               <p className="muted" style={{ fontSize: 13 }}>{s.what}</p>
               <code>{s.api}</code>
-              <span style={{ marginTop: 4 }}>
-                {state(s.key) === "ready" && <Badge tone="good">{s.key === "cpi" && doc.cpiNote && doc.cpiNote !== "FRED" ? `Loaded via ${doc.cpiNote}` : "Loaded"}</Badge>}
-                {state(s.key) === "loading" && <Badge tone="watch">Loading</Badge>}
-                {state(s.key) !== "ready" && state(s.key) !== "loading" && <Badge tone="risk">No answer</Badge>}
-              </span>
             </div>
           ))}
         </div>
@@ -590,24 +547,26 @@ export function Method({ doc }) {
 
       <div className="cols wide-left">
         <div className="stack">
-        <Card title="Notebook check" sub={`Notebook settings, ${doc.check.weight}% energy. Compare with section 9`} flush>
-          <div className="table-scroll">
-            <table className="table tight">
-              <thead><tr><th /><th>Portfolio</th><th>Energy</th><th>Food</th><th>Market</th></tr></thead>
-              <tbody>
-                {MEASURES.map((m) => (
-                  <tr key={m.key}>
-                    <td>{m.label}</td>
-                    {FOUR.map((who) => <td key={who}>{num4(table[m.key][who])}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+          <Card title="Notebook check" sub={`Section 9 of the notebook, ${doc.check.weight}% energy`} flush>
+            <div className="table-scroll">
+              <table className="table tight">
+                <thead><tr><th /><th>Portfolio</th><th>Energy</th><th>Food</th><th>Market</th></tr></thead>
+                <tbody>
+                  {MEASURES.map((m) => (
+                    <tr key={m.key}>
+                      <td>{m.label}</td>
+                      {FOUR.map((who) => <td key={who}>{num4(table[m.key][who])}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
           <Card title="Code and AI use">
             <p className="muted" style={{ fontSize: 13.5, marginBottom: 12 }}>
-              Written with Claude (Anthropic). A test runs the notebook's own cells and this app's functions on the same data and requires identical tables.
+              Written with Claude (Anthropic) as coding assistant. A test runs the notebook's own cells and this app's functions on the same data
+              and requires identical tables. Views the notebook does not print, such as rolling measures, drawdowns and the weight grid, use the
+              same monthly returns.
             </p>
             <a className="btn" href={doc.github} target="_blank" rel="noreferrer"><ExternalLink size={14} />Source code on GitHub</a>
           </Card>
@@ -626,10 +585,10 @@ export function Method({ doc }) {
         </div>
       </div>
 
-      <Card title="Scorecard rules" sub="Overview page. Anything else counts as at risk" flush>
+      <Card title="Scorecard rules" sub="Anything else fails" flush>
         <div className="table-scroll">
-          <table className="table tight">
-            <thead><tr><th /><th><Status status="good" /></th><th><Status status="watch" /></th></tr></thead>
+          <table className="table tight words">
+            <thead><tr><th /><th><span className="mark-head"><Mark status="good" />Passed</span></th><th><span className="mark-head"><Mark status="watch" />Borderline</span></th></tr></thead>
             <tbody>
               {RULES.map(([name, good, watch]) => (
                 <tr key={name}><td>{name}</td><td>{good}</td><td className="muted">{watch}</td></tr>

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import { dur, spring } from "./lib.js";
-import { Button, Skeleton, TextReveal } from "./ui.jsx";
+import { Button, Skeleton } from "./ui.jsx";
 
 // The four steps and their share of the bar.
 const STEPS = [
@@ -80,7 +80,7 @@ export function Boot({ boot, onRetry }) {
           <span className="brand-mark">AK</span>
           <span className="hide-narrow">
             <div className="brand-name">Inflation Portfolio</div>
-            <div className="brand-sub">Group AK · Nova SBE</div>
+            <div className="brand-sub">Group AK, Nova SBE</div>
           </span>
         </div>
         <div className="nav">
@@ -95,18 +95,14 @@ export function Boot({ boot, onRetry }) {
       <div className="main">
         <header className="top">
           <div className="crumb">
-            <span className="hide-narrow">Inflation Portfolio</span>
-            <span>/</span>
             <b>Overview</b>
+            <Skeleton width={150} height={26} style={{ borderRadius: 999 }} />
           </div>
           <Skeleton width={268} height={32} style={{ borderRadius: 10 }} />
           <Skeleton width={104} height={32} style={{ borderRadius: 10 }} delay={0.1} />
         </header>
         <div className="content">
           <motion.div className="page" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: dur.standard }}>
-            <header className="page-head">
-              <TextReveal text="Inflation Portfolio Strategy" className="h1" />
-            </header>
             <section className="card">
               <div className="stats in-card">
                 {[0, 1, 2, 3, 4, 5, 6].map((k) => (
@@ -122,7 +118,7 @@ export function Boot({ boot, onRetry }) {
                 <Steps boot={boot} onRetry={onRetry} />
               </div>
             </section>
-            <div className="cols">
+            <div className="cols side-right">
               {[0, 1].map((k) => (
                 <section key={k} className="card">
                   <div className="card-body" style={{ display: "grid", gap: 12, paddingTop: 18 }}>

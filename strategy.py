@@ -118,6 +118,7 @@ BROWSER = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 CPI_SERIES = "CPIAUCSL"          # the series name at FRED
 CPI_SERIES_BLS = "CUSR0000SA0"   # the same series at its source, the Bureau of Labor Statistics
 TIMEOUT = 8                      # seconds one request to FRED or the BLS may take
+PING_TIMEOUT = 6                 # seconds a connection test may take
 
 
 def _session(full=False):
@@ -246,6 +247,35 @@ def load_etfs(end=END):
         raise ValueError("Yahoo Finance returned no prices.")
     etf = px.resample("ME").last().pct_change().dropna()
     return etf.rename(columns={ETF_ENERGY: "energy_etf", ETF_FOOD: "food_etf"})[["energy_etf", "food_etf"]]
+
+
+def ping(source, route=None, fred_key=None):
+    """
+    Connection test: one small request to a data host, by the route the data came through.
+    Returns the HTTP status where there is one and raises when the host does not answer.
+    """
+    if source == "etf":
+        import yfinance as yf
+
+        px = yf.download([ETF_ENERGY], period="5d", auto_adjust=True, progress=False)
+        if px.dropna(how="all").empty:
+            raise ValueError("Yahoo Finance returned no prices.")
+        return None
+    if source == "french":
+        # stream=True: the answer's head is enough, the file is not downloaded again
+        response = _session().get(FamaFrenchReader("49_Industry_Portfolios").url, timeout=PING_TIMEOUT, stream=True)
+    elif route == "FRED API" and fred_key:
+        response = requests.get("https://api.stlouisfed.org/fred/series", timeout=PING_TIMEOUT,
+                                params={"series_id": CPI_SERIES, "api_key": fred_key, "file_type": "json"})
+    elif route == "BLS API":
+        response = requests.get("https://api.bls.gov/publicAPI/v1/timeseries/data/" + CPI_SERIES_BLS, timeout=PING_TIMEOUT)
+    else:
+        recent = (pd.Timestamp(END) - pd.DateOffset(months=6)).strftime("%Y-%m-%d")   # a few rows only
+        response = _session(full=route == "FRED, browser user agent").get(
+            FredReader(CPI_SERIES).url, timeout=PING_TIMEOUT, params={"id": CPI_SERIES, "cosd": recent})
+    response.close()
+    response.raise_for_status()
+    return response.status_code
 
 
 # ---------- 4) Strategy (sections 5 and 7 to 12) ----------

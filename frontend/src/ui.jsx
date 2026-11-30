@@ -1,88 +1,115 @@
 // Small building blocks: text that animates, controls, cards.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "motion/react";
+import { AnimatePresence, animate, motion, useMotionValue, usePresence, useTransform, useVelocity } from "motion/react";
 import { ArrowDownRight, ArrowUpRight, Check, ChevronsUpDown, Minus, Plus } from "lucide-react";
-import { cardVariants, clamp, dur, ease, isNum, physical, reduced, spring, stagger } from "./lib.js";
+import { cardVariants, clamp, dur, ease, isNum, physical, reduced, spring } from "./lib.js";
 
 // ---------- Numbers that roll ----------
-const GLYPHS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-// Distance of a glyph from the visible slot, wrapped into [-5, 5).
-const wrap = (x) => ((((x % 10) + 15) % 10) - 5);
+// Every character is a reel. Digits count through the wheel in the direction the number moved, the reels
+// stop one after the other from left to right and land without overshoot. After Arc's slot text (uiarc.dev).
+const DIGITS = "0123456789";
+const LANDING = [0.12, 0.8, 0.16, 1];
+const CELL = 1.6;   // height of one cell in em, as in .reel-cell
 
-function Glyph({ glyph, pos }) {
-  const y = useTransform(pos, (p) => `${Math.max(-1, Math.min(1, wrap(glyph - p)))}em`);
-  const opacity = useTransform(pos, (p) => Math.max(0, 1 - Math.abs(wrap(glyph - p))));
-  return <motion.span className="wheel-glyph" style={{ y, opacity }}>{glyph}</motion.span>;
+// The cells a reel passes, from the one on screen to the target. A new digit starts at 0.
+function cellsBetween(from, to, rising) {
+  if (from === to) return [to];
+  if (!DIGITS.includes(from) || !DIGITS.includes(to)) return [from, to];
+  const a = Number(from);
+  const b = Number(to);
+  const steps = rising ? (b - a + 10) % 10 : (a - b + 10) % 10;
+  return Array.from({ length: steps + 1 }, (_, i) => String((a + (rising ? i : -i) + 10) % 10));
 }
 
-// One digit as a wheel of ten glyphs. It turns the way the number moved.
-function Wheel({ digit, direction, index }) {
-  const pos = useMotionValue(reduced ? digit : digit - 2);
-  const turned = useRef(null);
-  useEffect(() => {
-    const first = turned.current === null;
-    if (first) {
-      turned.current = digit;
-    } else {
-      const shown = ((turned.current % 10) + 10) % 10;
-      let step = digit - shown;
-      if (direction > 0 && step < 0) step += 10;
-      if (direction < 0 && step > 0) step -= 10;
-      turned.current += step;
-    }
-    if (pos.get() === turned.current) return undefined;
+function Reel({ char, order, entering, rising, duration, gap }) {
+  const pos = useMotionValue(0);
+  const width = useMotionValue("auto");
+  const sizer = useRef(null);
+  const [present, safeToRemove] = usePresence();
+  const [reel, setReel] = useState(() => ({
+    char, cells: entering && !reduced ? cellsBetween("", char, rising) : [char], from: 0, grow: entering, time: duration + order * gap,
+  }));
+  // A new target restarts the reel from the cell on screen and keeps its offset inside that cell, so nothing jumps.
+  if (reel.char !== char) {
+    const current = pos.get();
+    const index = clamp(Math.round(current), 0, reel.cells.length - 1);
+    setReel({
+      char, cells: reduced ? [char] : cellsBetween(reel.cells[index], char, rising), from: reduced ? 0 : current - index, grow: false,
+      time: duration + order * gap,
+    });
+  }
+  const blur = useTransform(useVelocity(pos), (v) => {
+    const amount = Math.min(Math.abs(v) * 0.05, 2.4);
+    return amount < 0.15 ? "none" : `blur(${amount.toFixed(2)}px)`;
+  });
+  const y = useTransform(pos, (v) => `translate3d(0, ${(-v * CELL).toFixed(4)}em, 0)`);
+
+  useLayoutEffect(() => {
+    const last = reel.cells.length - 1;
     if (reduced) {
-      pos.set(turned.current);
+      pos.jump(last);
       return undefined;
     }
-    const options = first ? { ...physical(dur.considered), delay: index * stagger.item } : spring.smooth;
-    const controls = animate(pos, turned.current, options);
-    return () => controls.stop();
-  }, [digit]);
+    pos.jump(reel.from);
+    const spin = animate(pos, last, { duration: last === 0 ? 0.2 : reel.time, ease: LANDING });
+    if (!reel.grow) return () => spin.stop();
+    // A new column opens to the width of its character. At rest the width is the character's own again.
+    width.jump(0);
+    const size = animate(width, sizer.current?.getBoundingClientRect().width ?? 0, { ...physical(Math.min(reel.time, 0.6)), onComplete: () => width.jump("auto") });
+    return () => {
+      spin.stop();
+      size.stop();
+    };
+  }, [reel]);
+  useLayoutEffect(() => {
+    if (present) return undefined;
+    if (reduced) {
+      safeToRemove();
+      return undefined;
+    }
+    width.jump(sizer.current?.getBoundingClientRect().width ?? 0);
+    const close = animate(width, 0, { ...spring.smooth, onComplete: safeToRemove });
+    return () => close.stop();
+  }, [present]);
+
   return (
-    <span className="wheel">
-      <span className="wheel-ghost">0</span>
-      {GLYPHS.map((g) => <Glyph key={g} glyph={g} pos={pos} />)}
-    </span>
+    <motion.span className="reel" style={{ width }}>
+      <span ref={sizer} className="reel-sizer">{char === " " ? "\u00a0" : char}</span>
+      <span className="reel-window">
+        <motion.span className="reel-strip" style={{ transform: y, filter: blur }}>
+          {reel.cells.map((cell, i) => <span key={i} className="reel-cell">{cell === " " ? "\u00a0" : cell}</span>)}
+        </motion.span>
+      </span>
+    </motion.span>
   );
 }
 
-export function Counter({ value, format = String }) {
+export function Counter({ value, format = String, duration = 0.6, gap = 0.045 }) {
   const text = format(value);
-  const last = useRef(value);
-  const direction = useRef(1);
-  if (isNum(value) && isNum(last.current) && value !== last.current) {
-    direction.current = value > last.current ? 1 : -1;
-    last.current = value;
-  }
-  const chars = [...text];
+  const chars = Array.from(text);
+  // A leading sign keeps its own reel. Everything after it is counted from the right,
+  // so 9.9 → 10.1 keeps its digits in place and grows on the left.
+  const lead = chars.findIndex((ch) => /[\p{L}\p{N}]/u.test(ch));
+  const prefix = lead < 0 ? chars.length : lead;
+  const keys = chars.map((_, i) => (i < prefix ? `p${i}` : `e${chars.length - 1 - i}`));
+  const before = useRef(null);
+  const [trend, setTrend] = useState({ value, rising: true });
+  if (trend.value !== value) setTrend({ value, rising: isNum(value) && isNum(trend.value) ? Math.abs(value) >= Math.abs(trend.value) : true });
+  useEffect(() => {
+    before.current = new Set(keys);
+  });
   return (
     <span className="counter" role="img" aria-label={text}>
       <AnimatePresence initial={false}>
-        {chars.map((ch, i) => {
-          // Columns are counted from the right, so 9.9 → 10.1 keeps its digits in place.
-          const place = chars.length - 1 - i;
-          const digit = ch >= "0" && ch <= "9";
-          return (
-            <motion.span
-              key={`${digit ? "d" : ch}${place}`}
-              className="counter-col"
-              aria-hidden
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: "auto", opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
-              transition={spring.morph}
-            >
-              {digit ? <Wheel digit={Number(ch)} direction={direction.current} index={i} /> : ch}
-            </motion.span>
-          );
-        })}
+        {chars.map((ch, i) => (
+          <Reel key={keys[i]} char={ch} order={i} entering={before.current !== null && !before.current.has(keys[i])} rising={trend.rising} duration={duration} gap={gap} />
+        ))}
       </AnimatePresence>
     </span>
   );
 }
 
-// ---------- Text that swaps and reveals ----------
+// ---------- Text that swaps ----------
 export function Swap({ children, id, className }) {
   return (
     <AnimatePresence mode="popLayout" initial={false}>
@@ -97,27 +124,6 @@ export function Swap({ children, id, className }) {
         {children}
       </motion.span>
     </AnimatePresence>
-  );
-}
-
-export function TextReveal({ text, as: Tag = "h1", className }) {
-  const words = text.split(" ");
-  const step = Math.min(stagger.word, dur.considered / words.length);
-  return (
-    <Tag className={className} aria-label={text}>
-      {words.map((word, i) => (
-        <span key={i} className="tr-clip" aria-hidden>
-          <motion.span
-            className="tr-word"
-            initial={{ y: "100%", opacity: 0, filter: "blur(8px)" }}
-            animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
-            transition={{ duration: dur.considered, ease: ease.enter, delay: i * step }}
-          >
-            {word + (i < words.length - 1 ? " " : "")}
-          </motion.span>
-        </span>
-      ))}
-    </Tag>
   );
 }
 
@@ -406,18 +412,18 @@ export function Card({ title, sub, tools, children, className = "", flush }) {
 }
 
 // A tile with a label, a rolling number and a line underneath. Clickable tiles share one sliding highlight.
-export function Stat({ label, value, format, sub, selected, onClick, group }) {
+export function Stat({ label, value, format, sub, selected, onClick, group, title, tone }) {
   const body = (
     <>
       {selected && <motion.span className="stat-thumb" layoutId={group} transition={spring.snappy} />}
       <span className="stat-label">{label}</span>
-      <span className="stat-value">{typeof value === "string" ? <Swap>{value}</Swap> : <Counter value={value} format={format} />}</span>
+      <span className={`stat-value ${tone ? `${tone}-text` : ""}`}>{typeof value === "string" ? <Swap>{value}</Swap> : <Counter value={value} format={format} />}</span>
       <span className="stat-sub">{sub}</span>
     </>
   );
-  if (!onClick) return <motion.div className="stat" variants={cardVariants}>{body}</motion.div>;
+  if (!onClick) return <motion.div className="stat" title={title} variants={cardVariants}>{body}</motion.div>;
   return (
-    <motion.button type="button" className="stat" aria-pressed={!!selected} onClick={onClick} whileTap={{ scale: 0.985 }} transition={spring.responsive}>
+    <motion.button type="button" className="stat" title={title} aria-pressed={!!selected} onClick={onClick} whileTap={{ scale: 0.985 }} transition={spring.responsive}>
       {body}
     </motion.button>
   );

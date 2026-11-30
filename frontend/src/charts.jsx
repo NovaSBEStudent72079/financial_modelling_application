@@ -1,7 +1,7 @@
 // Charts drawn as SVG. Lines draw in once, then morph when the data or the window changes.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, animate, motion, useMotionValue } from "motion/react";
-import { C, clamp, dur, ease, isNum, logScale, mix, mon, niceScale, physical, reduced, spring, stagger, timeTicks } from "./lib.js";
+import { C, clamp, dur, ease, isNum, logScale, mix, mon, niceScale, reduced, spring, stagger, timeTicks } from "./lib.js";
 
 const TONES = {
   warn: "rgba(233,180,92,0.11)",
@@ -111,11 +111,13 @@ function YGrid({ ticks, sy, W, format }) {
 */
 export function LineChart({
   x, series, domain, height = 300, yFormat = String, tipFormat, log = false, zero = false, yDomain,
-  bands = [], hlines = [], vlines = [], markers = [], reveal, xTicks, xLabel, left = 50, tipRows, onHover, label,
+  bands = [], hlines = [], vlines = [], markers = [], reveal, xTicks, xLabel, left = 50, tipRows, onHover, onZoom, label,
 }) {
   const [ref, width] = useWidth();
   const uid = useId().replace(/:/g, "");
   const [hover, setHover] = useState(null);
+  const [marked, setMarked] = useState(null);   // the stretch being dragged, in plot pixels
+  const drag = useRef(null);
   const n = x.length;
   const i0 = clamp(domain?.[0] ?? 0, 0, Math.max(0, n - 2));
   const i1 = clamp(domain?.[1] ?? n - 1, i0 + 1, n - 1);
@@ -246,13 +248,39 @@ export function LineChart({
   });
   useEffect(() => () => state.current.anim?.stop(), []);
 
+  // Dragging across the plot marks a stretch of months. Letting go hands it to onZoom, a double click asks for everything.
+  const plotX = (e) => clamp(e.clientX - e.currentTarget.getBoundingClientRect().left - m.left, 0, W);
+  const down = (e) => {
+    if (onZoom && e.pointerType !== "touch" && e.button === 0) drag.current = { x: plotX(e), id: e.pointerId, moved: false };
+  };
   const move = (e) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    const i = clamp(Math.round(i0 + ((e.clientX - box.left - m.left) / W) * (i1 - i0)), i0, i1);
+    const px = plotX(e);
+    const g = drag.current;
+    if (g && !g.moved && Math.abs(px - g.x) > 5) {
+      g.moved = true;
+      e.currentTarget.setPointerCapture(g.id);
+      setHover(null);
+      onHover?.(null);
+    }
+    if (g?.moved) {
+      setMarked([Math.min(px, g.x), Math.max(px, g.x)]);
+      return;
+    }
+    const i = clamp(Math.round(i0 + (px / W) * (i1 - i0)), i0, i1);
     if (i !== hover) {
       setHover(i);
       onHover?.(i);
     }
+  };
+  const up = () => {
+    const g = drag.current;
+    drag.current = null;
+    if (g?.moved && marked) {
+      const a = Math.round(i0 + (marked[0] / W) * (i1 - i0));
+      const b = Math.round(i0 + (marked[1] / W) * (i1 - i0));
+      if (b - a >= 2) onZoom([a, b]);
+    }
+    setMarked(null);
   };
   const leave = () => {
     setHover(null);
@@ -263,10 +291,41 @@ export function LineChart({
   const rows = on == null ? [] : tipRows ? tipRows(on)
     : series.filter((s) => isNum(s.values[on])).map((s) => ({ label: s.label, color: s.color, value: (tipFormat ?? yFormat)(s.values[on]) }));
 
+  // Reference lines lie under the series, their labels on top, so a line never crosses a label.
+  const refs = (part) => (
+    <>
+      {hlines.map((h) => isNum(h.y) && sy(h.y) >= -1 && sy(h.y) <= H + 1 && (part === "line" || h.label) && (
+        <motion.g key={`h${h.label ?? h.y}`} initial={false} animate={{ y: sy(h.y) }} transition={spring.smooth}>
+          {part === "line"
+            ? <line x1={0} x2={W} className="refline" />
+            : <text x={h.side === "left" ? 4 : W - 4} y={h.below ? 14 : -6} textAnchor={h.side === "left" ? "start" : "end"} className="reflabel">{h.label}</text>}
+        </motion.g>
+      ))}
+      {vlines.map((v) => v.i > i0 && v.i < i1 && (part === "line" || v.label) && (
+        <motion.g key={`v${v.label ?? v.i}`} initial={false} animate={{ x: sx(v.i) }} transition={spring.smooth}>
+          {part === "line"
+            ? <line y1={0} y2={H} className="refline" />
+            : <text x={sx(v.i) > W - 120 ? -6 : 6} y={v.low ? H - 8 : 10} textAnchor={sx(v.i) > W - 120 ? "end" : "start"} className="reflabel">{v.label}</text>}
+        </motion.g>
+      ))}
+    </>
+  );
+
   return (
-    <div ref={ref} className="chart" style={{ height }}>
+    <div ref={ref} className={`chart ${onZoom ? "zoomable" : ""}`} style={{ height }}>
       {width > 0 && (
-        <svg width={width} height={height} onPointerMove={move} onPointerLeave={leave} role="img" aria-label={label}>
+        <svg
+          width={width}
+          height={height}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
+          onPointerLeave={leave}
+          onDoubleClick={onZoom ? () => onZoom(null) : undefined}
+          role="img"
+          aria-label={label}
+        >
           <defs>
             <clipPath id={`${uid}c`}><rect ref={clipRef} x={-2} y={-14} width={0} height={H + 28} /></clipPath>
             <clipPath id={`${uid}p`}><rect x={0} y={0} width={W} height={H} /></clipPath>
@@ -296,20 +355,7 @@ export function LineChart({
                 );
               })}
             </g>
-            {hlines.map((h) => isNum(h.y) && sy(h.y) >= -1 && sy(h.y) <= H + 1 && (
-              <motion.g key={h.label ?? h.y} initial={false} animate={{ y: sy(h.y) }} transition={spring.smooth}>
-                <line x1={0} x2={W} className="refline" />
-                {h.label && <text x={W - 4} y={h.below ? 14 : -6} textAnchor="end" className="reflabel">{h.label}</text>}
-              </motion.g>
-            ))}
-            {vlines.map((v) => v.i > i0 && v.i < i1 && (
-              <motion.g key={v.label ?? v.i} initial={false} animate={{ x: sx(v.i) }} transition={spring.smooth}>
-                <line y1={0} y2={H} className="refline" />
-                {v.label && (
-                  <text x={sx(v.i) > W - 120 ? -6 : 6} y={10} textAnchor={sx(v.i) > W - 120 ? "end" : "start"} className="reflabel">{v.label}</text>
-                )}
-              </motion.g>
-            ))}
+            {refs("line")}
             <g clipPath={`url(#${uid}c)`}>
               <AnimatePresence initial={false}>
                 {series.map((s) => (
@@ -328,6 +374,7 @@ export function LineChart({
                 ))}
               </AnimatePresence>
             </g>
+            {refs("label")}
             {markers.map((mk) => {
               const s = series.find((q) => q.key === mk.series) ?? series[0];
               const v = s?.values[mk.i];
@@ -348,6 +395,7 @@ export function LineChart({
                 </motion.g>
               );
             })}
+            {marked && <rect className="zoom-mark" x={marked[0]} y={0} width={marked[1] - marked[0]} height={H} rx={3} />}
             <AnimatePresence>
               {on != null && (
                 <motion.g key="cross" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: dur.instant }} pointerEvents="none">
@@ -814,8 +862,9 @@ const first = (i, n) => (reduced ? 0 : Math.min(i * stagger.item, (0.4 / n) * i)
   Steps that add up. steps: [{ key, label, value, total }]. A total starts at zero,
   every other step starts where the one before ended.
 */
-export function Waterfall({ steps, height = 280, format = String, stepFormat = String, totalFormat = format, hline, active, onActive, label }) {
+export function Waterfall({ steps, height = 280, format = String, stepFormat = String, totalFormat = format, hline, label }) {
   const [ref, width] = useWidth();
+  const [active, setActive] = useState(null);
   const m = { top: 26, right: 12, bottom: 28, left: 50 };
   const W = Math.max(40, width - m.left - m.right);
   const H = height - m.top - m.bottom;
@@ -833,7 +882,7 @@ export function Waterfall({ steps, height = 280, format = String, stepFormat = S
   return (
     <div ref={ref} className="chart" style={{ height }}>
       {width > 0 && (
-        <svg width={width} height={height} onPointerLeave={() => onActive?.(null)} role="img" aria-label={label}>
+        <svg width={width} height={height} onPointerLeave={() => setActive(null)} role="img" aria-label={label}>
           <g transform={`translate(${m.left},${m.top})`}>
             <YGrid ticks={scale.ticks} sy={sy} W={W} format={format} />
             {hline && (
@@ -847,9 +896,10 @@ export function Waterfall({ steps, height = 280, format = String, stepFormat = S
               const top = sy(Math.max(it.from, it.to));
               const h = Math.max(2, Math.abs(sy(it.from) - sy(it.to)));
               const color = it.total ? C.portfolio : it.value >= 0 ? C.up : C.down;
-              const dim = active != null && active !== it.key;
+              const dim = active != null && active.key !== it.key;
+              const here = { key: it.key, label: it.label, hint: it.hint, x: m.left + x + bw / 2, y: Math.max(0, m.top + top - 58) };
               return (
-                <motion.g key={it.key} initial={false} animate={{ opacity: dim ? 0.35 : 1 }} transition={{ duration: dur.fast }} onPointerEnter={() => onActive?.(it.key)}>
+                <motion.g key={it.key} initial={false} animate={{ opacity: dim ? 0.35 : 1 }} transition={{ duration: dur.fast }} onPointerEnter={() => setActive(here)}>
                   {i < items.length - 1 && (
                     <motion.line className="refline" x1={x + bw} x2={x + band} initial={false} animate={{ y1: sy(it.to), y2: sy(it.to) }} transition={spring.morph} />
                   )}
@@ -873,67 +923,32 @@ export function Waterfall({ steps, height = 280, format = String, stepFormat = S
           </g>
         </svg>
       )}
+      <Tip show={!!active?.hint} x={active?.x ?? 0} y={active?.y ?? 0} bounds={width} head={active?.label} rows={active?.hint ? [{ label: active.hint }] : []} />
     </div>
   );
 }
 
-// A 270° dial.
-export function Gauge({ value, max, color, size = 168, children }) {
-  const arc = "M20.3 79.7A42 42 0 1 1 79.7 79.7";
-  const share = max > 0 ? clamp(value / max, 0, 1) : 0;
+// A share of one hundred as a ring of ticks, one tick per percent. The first `value` ticks take the first colour.
+export function Ring({ value, colors, size = 168, children }) {
+  const c = size / 2;
+  const long = Math.max(10, size * 0.115);
   return (
-    <div className="gauge" style={{ width: size }}>
-      <svg viewBox="0 0 100 90" width={size} aria-hidden>
-        <path d={arc} fill="none" stroke="#2b2b2b" strokeWidth={8} strokeLinecap="round" />
-        <motion.path
-          d={arc}
-          fill="none"
-          strokeWidth={8}
-          strokeLinecap="round"
-          initial={{ pathLength: 0, opacity: 0, stroke: color }}
-          animate={{ pathLength: Math.max(share, 0.001), opacity: share > 0 ? 1 : 0, stroke: color }}
-          transition={{ pathLength: physical(dur.considered * 1.6), opacity: { duration: dur.fast }, stroke: { duration: dur.standard } }}
-        />
-      </svg>
-      <div className="gauge-read">{children}</div>
-    </div>
-  );
-}
-
-// Parts of a whole as a ring. parts: [{ key, value, color }].
-export function Donut({ parts, size = 168, thickness = 22, children }) {
-  const r = (size - thickness) / 2;
-  const round = 2 * Math.PI * r;
-  const total = parts.reduce((sum, p) => sum + p.value, 0) || 1;
-  const gap = parts.filter((p) => p.value > 0).length > 1 ? 3 : 0;
-  let start = 0;
-  return (
-    <div className="donut" style={{ width: size, height: size }}>
+    <div className="ring" style={{ width: size, height: size }}>
       <svg width={size} height={size} aria-hidden>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#242424" strokeWidth={thickness} />
-        {parts.map((p) => {
-          const len = (p.value / total) * round;
-          const dash = Math.max(0, len - gap);
-          const offset = -(start + gap / 2);
-          start += len;
-          return (
-            <motion.circle
-              key={p.key}
-              cx={size / 2}
-              cy={size / 2}
-              r={r}
-              fill="none"
-              stroke={p.color}
-              strokeWidth={thickness}
-              transform={`rotate(-90 ${size / 2} ${size / 2})`}
-              initial={{ strokeDasharray: `0 ${round.toFixed(2)}`, strokeDashoffset: 0 }}
-              animate={{ strokeDasharray: `${dash.toFixed(2)} ${(round - dash).toFixed(2)}`, strokeDashoffset: offset }}
-              transition={physical(0.72)}
-            />
-          );
-        })}
+        {Array.from({ length: 100 }, (_, k) => (
+          <line
+            key={k}
+            x1={c}
+            x2={c}
+            y1={3}
+            y2={3 + long}
+            transform={`rotate(${k * 3.6 + 1.8} ${c} ${c})`}
+            className="ring-tick"
+            style={{ stroke: colors[k < value ? 0 : 1], transitionDelay: reduced ? "0s" : `${Math.abs(k - value) * 5}ms` }}
+          />
+        ))}
       </svg>
-      <div className="donut-read">{children}</div>
+      <div className="ring-read">{children}</div>
     </div>
   );
 }

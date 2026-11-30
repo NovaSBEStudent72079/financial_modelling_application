@@ -37,13 +37,13 @@ def secret(name):
 
 
 def show(payload, n):
-    """Hand the JSON to the page and end this run."""
-    page(payload=payload, n=n, key="dashboard", default=None)
+    """Hand the JSON to the page, together with the state of the data sources, and end this run."""
+    page(payload=payload, n=n, live=json.dumps(store.live()), key="dashboard", default=None)
     st.stop()
 
 
 # What the page last sent: {"a": assumptions, "n": request number} and, when they apply,
-# "boot" (it has no numbers yet), "stage", "retry" and "warm" (pages worth preparing).
+# "boot" (it has no numbers yet), "stage", "retry", "ping" and "warm" (pages worth preparing).
 ask = st.session_state.get("dashboard")
 ask = ask if isinstance(ask, dict) else {}
 n = ask.get("n", 0)
@@ -52,6 +52,9 @@ if ask.get("retry") and st.session_state.get("retried") != n:
     st.session_state["retried"] = n
 store.configure(fred_key=secret("FRED_API_KEY"))    # optional, see the README
 store.start()                                       # returns at once, the downloads run in the background
+if ask.get("ping") and st.session_state.get("pinged") != n:
+    store.ping()                                    # "Test connection" in the status menu, also in the background
+    st.session_state["pinged"] = n
 
 sources = store.statuses()
 booting = not ask or bool(ask.get("boot"))

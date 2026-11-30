@@ -1,13 +1,13 @@
 // Overview, Performance and Risk.
 import { useEffect, useRef, useState } from "react";
 import { animate, motion, useMotionValue, useMotionValueEvent } from "motion/react";
-import { ChevronRight, Pause, Play, X } from "lucide-react";
+import { ChevronRight, Pause, Play } from "lucide-react";
 import {
-  C, clamp, isNum, mon, money, num, num2, pct, pct1, pp, ratio, rebase, signed, spanLabel, spct, spring, sub, tnum, tpct, yearOf,
+  C, NAMES, clamp, isNum, mon, money, num, num2, pct, pct1, pp, ratio, rebase, signed, spct, spring, sub, tnum, tpct, yearOf,
 } from "./lib.js";
-import { Bars, BarList, Brush, Gauge, Heatmap, LineChart, Mini } from "./charts.jsx";
-import { Button, Card, Counter, Delta, Expand, KV, Legend, Segmented, Slider, Stat, Swap } from "./ui.jsx";
-import { MEASURES, Status, Vs, line, windowKey } from "./parts.jsx";
+import { Bars, BarList, Brush, Heatmap, LineChart, Mini, Ring } from "./charts.jsx";
+import { Badge, Button, Card, Counter, Delta, Expand, Legend, Segmented, Slider, Stat, Swap } from "./ui.jsx";
+import { MEASURES, Mark, Span, Vs, line, useWindow, windowKey } from "./parts.jsx";
 
 const legendOf = (series) => series.map((s) => ({ label: s.label, color: s.color }));
 
@@ -29,7 +29,7 @@ function chartFor(kpi, doc, view, period, i0, opts) {
   }
   if (kpi === "ir") {
     const rel = ratio(rebase(view.growth, i0), rebase(doc.growth.mkt, i0));
-    return { title: "Portfolio relative to market", sub: "Above 1 the portfolio is ahead", series: [line("portfolio", rel, { label: "Portfolio / Market", area: true })], yFormat: tnum, tipFormat: num2, hlines: [{ y: 1, label: "Market" }] };
+    return { title: "Portfolio relative to market", sub: "Above 1: ahead", series: [line("portfolio", rel, { label: "Portfolio / Market", area: true })], yFormat: tnum, tipFormat: num2, hlines: [{ y: 1, label: "Market" }] };
   }
   if (kpi === "mdd") {
     const dd = view.dd[windowKey(period)];
@@ -39,45 +39,35 @@ function chartFor(kpi, doc, view, period, i0, opts) {
   if (opts.energy) series.push(line("energy", rebase(doc.growth.energy, i0), { width: 1.5 }));
   if (opts.food) series.push(line("food", rebase(doc.growth.food, i0), { width: 1.5 }));
   return {
-    title: "Growth of 1", sub: opts.log ? "Log scale" : "Linear scale", series, yFormat: tnum, tipFormat: money, log: opts.log, hlines: [{ y: 1 }],
+    title: "Growth of 1", series, yFormat: tnum, tipFormat: money, log: opts.log, hlines: [{ y: 1 }],
     vlines: period === "full" ? [{ i: doc.splitIndex, label: "Out-of-sample" }] : [],
   };
 }
 
-// Rule-based checks against the market. Each one links to the page with the detail.
-function scorecard(doc, view, period, i0) {
+// Rule-based checks against the market, each one a short statement. A click opens the page with the detail.
+function scorecard(view, period) {
   const perf = view.perf[period];
   const of = (k, who = "portfolio") => perf[k][who];
   const grade = (good, watch) => (good ? "good" : watch ? "watch" : "risk");
-  const roll = view.rolling;
-  const dd = view.dd[windowKey(period)];
   const dRet = of("ret") - of("ret", "mkt");
   const dVol = of("vol") - of("vol", "mkt");
   const dSharpe = of("sharpe") - of("sharpe", "mkt");
   const dMdd = of("mdd") - of("mdd", "mkt");
+  const alpha = of("alpha");
   const rows = [
-    { key: "ret", label: "Return vs market", value: pp(dRet), status: grade(dRet > 0, dRet > -0.01), to: "performance",
-      spark: { series: [{ key: "a", values: ratio(rebase(view.growth, i0), rebase(doc.growth.mkt, i0)), color: C.portfolio }], base: 1 } },
-    { key: "vol", label: "Volatility vs market", value: pp(dVol), status: grade(dVol <= 0, dVol <= 0.01), to: "risk",
-      spark: { series: [{ key: "m", values: roll.vol.mkt, color: C.mkt, dim: true }, { key: "a", values: roll.vol.portfolio, color: C.portfolio }] } },
-    { key: "sharpe", label: "Sharpe vs market", value: signed(dSharpe), status: grade(dSharpe > 0, dSharpe > -0.05), to: "performance",
-      spark: { series: [{ key: "m", values: roll.sharpe.mkt, color: C.mkt, dim: true }, { key: "a", values: roll.sharpe.portfolio, color: C.portfolio }] } },
-    { key: "alpha", label: "Alpha", value: `${pct(of("alpha"))} · t ${num2(of("t"))}`, status: grade(of("alpha") > 0 && of("t") >= 1.96, of("alpha") > 0), to: "performance",
-      spark: { series: [{ key: "a", values: roll.alpha, color: C.portfolio }], base: 0 } },
-    { key: "mdd", label: "Drawdown vs market", value: pp(dMdd), status: grade(dMdd >= 0, dMdd >= -0.05), to: "risk",
-      spark: { series: [{ key: "a", values: dd.portfolio, color: C.portfolio, area: true }], base: 0 } },
-    { key: "beta", label: "Market beta", value: num2(of("beta")), status: grade(of("beta") < 1, of("beta") < 1.1), to: "risk",
-      spark: { series: [{ key: "a", values: roll.beta, color: C.portfolio }], base: 1 } },
+    { key: "ret", status: grade(dRet > 0, dRet > -0.01), text: dRet > 0 ? "Higher return" : "Lower return", to: "performance" },
+    { key: "vol", status: grade(dVol <= 0, dVol <= 0.01), text: dVol <= 0 ? "Lower volatility" : "Higher volatility", to: "risk" },
+    { key: "sharpe", status: grade(dSharpe > 0, dSharpe > -0.05), text: dSharpe > 0 ? "Higher Sharpe" : "Lower Sharpe", to: "performance" },
+    { key: "alpha", status: grade(alpha > 0 && of("t") >= 1.96, alpha > 0), text: alpha <= 0 ? "Alpha negative" : of("t") >= 1.96 ? "Alpha significant" : "Alpha not significant", to: "performance" },
+    { key: "mdd", status: grade(dMdd >= 0, dMdd >= -0.05), text: dMdd >= 0 ? "Shallower drawdown" : "Deeper drawdown", to: "risk" },
+    { key: "beta", status: grade(of("beta") < 1, of("beta") < 1.1), text: of("beta") < 1 ? "Beta below 1" : "Beta above 1", to: "risk" },
   ];
-  if (view.inflation) {
-    const r = view.inflation.regimes;
-    const d = sub(r.portfolio.high, r.mkt.high);
-    if (isNum(d)) rows.push({ key: "infl", label: "High-inflation months", sub: "Full sample", value: pp(d), status: grade(d > 0, d > -0.01), to: "inflation" });
-  }
+  const regimes = view.inflation?.regimes;
+  const dHigh = regimes ? sub(regimes.portfolio.high, regimes.mkt.high) : null;
+  if (isNum(dHigh)) rows.push({ key: "infl", status: grade(dHigh > 0, dHigh > -0.01), text: `${dHigh > 0 ? "Ahead" : "Behind"} in high inflation`, to: "inflation" });
   if (period !== "oos") {
-    const o = view.perf.oos;
-    const d = o.ret.portfolio - o.ret.mkt;
-    rows.push({ key: "oos", label: "Out-of-sample return", sub: "vs market", value: pp(d), status: grade(d > 0, d > -0.01), to: "performance" });
+    const d = view.perf.oos.ret.portfolio - view.perf.oos.ret.mkt;
+    rows.push({ key: "oos", status: grade(d > 0, d > -0.01), text: `${d > 0 ? "Ahead" : "Behind"} out-of-sample`, to: "performance" });
   }
   return rows;
 }
@@ -86,51 +76,49 @@ export function Overview({ doc, view, period, range, go }) {
   const [kpi, setKpi] = useState("ret");
   const [opts, setOpts] = useState({ log: true, energy: false, food: false });
   const [byDecade, setByDecade] = useState("excess");
-  const [zoom, setZoom] = useState(null);
+  const win = useWindow(range);
   const [i0, i1] = range;
-  // A new period shows all of it again.
-  useEffect(() => setZoom(null), [i0, i1]);
-  const shown = zoom && zoom[0] >= i0 && zoom[1] <= i1 ? zoom : range;
+  const shown = win.shown;
   const perf = view.perf[period];
   const P = (k) => perf[k].portfolio;
   const M = (k) => perf[k].mkt;
 
+  // One word per tile. The full name is in the tooltip, the line below compares with the market.
   const tiles = [
-    { key: "ret", label: "Return p.a.", value: P("ret"), format: pct, sub: <Vs value={P("ret") - M("ret")} /> },
-    { key: "vol", label: "Volatility", value: P("vol"), format: pct, sub: <Vs value={P("vol") - M("vol")} good="down" /> },
-    { key: "sharpe", label: "Sharpe ratio", value: P("sharpe"), format: num2, sub: <Delta value={P("sharpe") - M("sharpe")} text={signed(P("sharpe") - M("sharpe"))} /> },
-    { key: "alpha", label: "Alpha p.a.", value: P("alpha"), format: pct, sub: <span>t-stat {num2(P("t"))}</span> },
-    { key: "beta", label: "Beta", value: P("beta"), format: num2, sub: <Delta plain value={P("beta") - 1} text={signed(P("beta") - 1)} /> },
-    { key: "ir", label: "Info ratio", value: P("ir"), format: num2, sub: <span>TE {pct1(P("te"))}</span> },
-    { key: "mdd", label: "Max drawdown", value: P("mdd"), format: pct, sub: <Vs value={P("mdd") - M("mdd")} /> },
+    { key: "ret", label: "Return", title: "Annualised return. Below: difference to the market", value: P("ret"), format: pct, sub: <Vs value={P("ret") - M("ret")} /> },
+    { key: "vol", label: "Volatility", title: "Annualised volatility. Below: difference to the market", value: P("vol"), format: pct, sub: <Vs value={P("vol") - M("vol")} good="down" /> },
+    { key: "sharpe", label: "Sharpe", title: "Sharpe ratio. Below: difference to the market", value: P("sharpe"), format: num2, sub: <Delta value={P("sharpe") - M("sharpe")} text={signed(P("sharpe") - M("sharpe"))} /> },
+    { key: "alpha", label: "Alpha", title: "Annualised alpha against the market. Below: its t-statistic", value: P("alpha"), format: pct, sub: <span>t {num2(P("t"))}</span> },
+    { key: "beta", label: "Beta", title: "Beta against the market, whose own beta is 1", value: P("beta"), format: num2, sub: <span>{P("beta") < 1 ? "Below market" : "Above market"}</span> },
+    { key: "ir", label: "Info ratio", title: "Information ratio. Below: tracking error", value: P("ir"), format: num2, sub: <span>TE {pct1(P("te"))}</span> },
+    { key: "mdd", label: "Drawdown", title: "Maximum drawdown: the largest loss from an earlier high. Below: difference to the market", value: P("mdd"), format: pct, sub: <Vs value={P("mdd") - M("mdd")} /> },
   ];
   const chart = chartFor(kpi, doc, view, period, shown[0], opts);
   const strip = kpi === "ret" && opts.log ? rebase(view.growth, i0).map((v) => (isNum(v) ? Math.log(v) : null)) : chartFor(kpi, doc, view, period, i0, opts).series[0].values;
-  const checks = scorecard(doc, view, period, i0);
+  const checks = scorecard(view, period);
   const passed = checks.filter((c) => c.status === "good").length;
   const share = passed / checks.length;
   const decades = view.decades.filter((d) => d.from >= i0 && d.to <= i1);
   const regimes = view.inflation?.regimes;
+  const both = regimes ? ["high", "low"].flatMap((k) => [regimes.portfolio[k], regimes.mkt[k]]).filter(isNum) : [];
+  const weight = doc.assumptions.weight;
+  const details = (to) => <Button variant="ghost" onClick={() => go(to)}>Details<ChevronRight size={14} /></Button>;
 
   return (
     <>
       <Card flush>
         <div className="stats in-card">
           {tiles.map((t) => (
-            <Stat key={t.key} group="kpi" label={t.label} value={t.value} format={t.format} sub={t.sub} selected={kpi === t.key} onClick={() => setKpi(t.key)} />
+            <Stat key={t.key} group="kpi" label={t.label} title={t.title} value={t.value} format={t.format} sub={t.sub} selected={kpi === t.key} onClick={() => setKpi(t.key)} />
           ))}
         </div>
         <div className="card-head">
           <div className="card-titles">
             <h2 className="card-title"><Swap>{chart.title}</Swap></h2>
-            <span className="card-sub"><Swap>{chart.sub}</Swap></span>
+            {chart.sub && <span className="card-sub"><Swap>{chart.sub}</Swap></span>}
           </div>
           <div className="card-tools">
-            {shown !== range && (
-              <button type="button" className="chip" aria-pressed onClick={() => setZoom(null)} title="Show the whole period">
-                {spanLabel(doc.dates, shown[0], shown[1])}<X size={12} />
-              </button>
-            )}
+            <Span dates={doc.dates} win={win} />
             <Legend items={legendOf(chart.series)} />
             {kpi === "ret" && (
               <>
@@ -142,37 +130,37 @@ export function Overview({ doc, view, period, range, go }) {
           </div>
         </div>
         <div className="card-body">
-          <LineChart x={doc.dates} domain={shown} height={330} label={chart.title} {...chart} />
-          <Brush label="Window shown in the chart" values={strip} domain={range} value={shown === range ? null : shown} onChange={setZoom} />
+          <LineChart x={doc.dates} domain={shown} onZoom={win.set} height={330} label={chart.title} {...chart} />
+          <Brush label="Months shown in the chart" values={strip} domain={range} value={win.zoomed ? shown : null} onChange={win.set} />
         </div>
       </Card>
 
-      <Card title="Scorecard" sub="Portfolio against the market" tools={<span className="muted">{passed} of {checks.length} checks passed</span>}>
-        <div className="health">
-          <Gauge value={passed} max={checks.length} color={share >= 0.7 ? C.up : share >= 0.4 ? C.warn : C.down}>
-            <div className="gauge-value"><Counter value={passed} format={(v) => `${v}/${checks.length}`} /></div>
-            <div className="gauge-label">checks passed</div>
-          </Gauge>
-          <div className="rows health-rows">
+      <div className="cols side-right">
+        <Card title="Scorecard" sub="vs market" tools={<Badge tone={share >= 0.7 ? "good" : share >= 0.4 ? "watch" : "risk"}>{passed}/{checks.length} passed</Badge>}>
+          <div className="rows checks">
             {checks.map((c) => (
               <motion.button key={c.key} type="button" className="row" onClick={() => go(c.to)} whileTap={{ scale: 0.99 }} transition={spring.responsive}>
-                <span className="row-main">
-                  <div className="row-title">{c.label}</div>
-                  {c.sub && <div className="row-sub">{c.sub}</div>}
-                </span>
-                {c.spark && <span className="row-spark"><Mini height={26} domain={range} {...c.spark} /></span>}
-                <span className="row-value"><Swap>{c.value}</Swap></span>
-                <Status status={c.status} />
+                <Mark status={c.status} />
+                <span className="row-main"><div className="row-title"><Swap>{c.text}</Swap></div></span>
                 <ChevronRight size={15} className="chev" />
               </motion.button>
             ))}
           </div>
-        </div>
-      </Card>
+        </Card>
+        <Card title="Allocation" tools={details("allocation")}>
+          <div className="alloc">
+            <Ring size={136} value={weight} colors={[C.energy, C.food]}>
+              <div className="ring-value"><Counter value={weight} format={(v) => `${v}%`} /></div>
+              <div className="ring-label">Energy</div>
+            </Ring>
+            <Legend items={[{ label: "Energy", color: C.energy, box: true }, { label: "Food", color: C.food, box: true }]} />
+          </div>
+        </Card>
+      </div>
 
       <div className="cols">
         <Card
-          title="By decade"
+          title="Decades"
           sub="Return p.a."
           tools={<Segmented label="Decade measure" value={byDecade} onChange={setByDecade} options={[{ value: "excess", label: "vs market" }, { value: "portfolio", label: "Portfolio" }, { value: "mkt", label: "Market" }]} />}
         >
@@ -183,29 +171,17 @@ export function Overview({ doc, view, period, range, go }) {
             />
           ) : <div className="empty">No full decade in this period</div>}
         </Card>
-        <Card title="Inflation regimes" sub="Return p.a., full sample" tools={<Button variant="ghost" onClick={() => go("inflation")}>Details<ChevronRight size={14} /></Button>}>
+        <Card title="Regimes" sub="Return p.a., full sample" tools={details("inflation")}>
           {regimes ? (
-            <table className="table tight" style={{ margin: "0 -18px", width: "calc(100% + 36px)" }}>
-              <thead><tr><th /><th>Portfolio</th><th>Market</th><th>Difference</th></tr></thead>
-              <tbody>
-                {[["high", "High inflation"], ["low", "Low inflation"]].map(([k, name]) => (
-                  <tr key={k}>
-                    <td>{name}</td>
-                    <td>{pct(regimes.portfolio[k], 1)}</td>
-                    <td className="muted">{pct(regimes.mkt[k], 1)}</td>
-                    <td><Vs value={sub(regimes.portfolio[k], regimes.mkt[k])} digits={1} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : <div className="empty">{doc.sources?.cpi === "loading" ? "CPI is still loading" : "CPI data did not load"}</div>}
-          {view.inflation && (
-            <div style={{ marginTop: 10 }}>
-              <KV label="High-inflation months">{view.inflation.count} of {view.inflation.months}</KV>
-              <KV label="Real return p.a., portfolio">{pct(view.inflation.real.portfolio, 1)}</KV>
-              <KV label="Real return p.a., market">{pct(view.inflation.real.mkt, 1)}</KV>
+            <div className="stack">
+              {[["high", "High inflation"], ["low", "Low inflation"]].map(([k, name]) => (
+                <div key={k}>
+                  <div className="field-value" style={{ marginBottom: 8 }}>{name}</div>
+                  <BarList sign={false} domain={both} format={(v) => spct(v, 1)} rows={["portfolio", "mkt"].map((who) => ({ key: who, label: NAMES[who], value: regimes[who][k], color: C[who] }))} />
+                </div>
+              ))}
             </div>
-          )}
+          ) : <div className="empty">{doc.sources?.cpi === "loading" ? "CPI is still loading" : "CPI data did not load"}</div>}
         </Card>
       </div>
     </>
@@ -216,17 +192,16 @@ export function Overview({ doc, view, period, range, go }) {
 function MeasureTable({ view, period }) {
   const [open, setOpen] = useState("ret");
   const perf = view.perf[period];
-  const parts = [["full", "Full sample"], ["ins", "In-sample"], ["oos", "Out-of-sample"]];
+  const parts = [["full", "Full"], ["ins", "In-sample"], ["oos", "Out-of-sample"]];
   return (
     <div>
       <div className="measure measure-head">
-        <span>Measure</span><span>Portfolio</span><span>Market</span><span>Difference</span><span className="bar-head">Portfolio against market</span><span />
+        <span /><span>Portfolio</span><span>Market</span><span>Difference</span><span />
       </div>
       {MEASURES.map((def) => {
         const p = perf[def.key].portfolio;
         const mk = perf[def.key].mkt;
         const diff = def.vs && isNum(p) && isNum(mk) ? p - mk : null;
-        const top = Math.max(Math.abs(p), Math.abs(mk ?? 0)) || 1;
         const isOpen = open === def.key;
         return (
           <div key={def.key}>
@@ -235,10 +210,6 @@ function MeasureTable({ view, period }) {
               <span><Swap>{def.f(p)}</Swap></span>
               <span className="muted">{def.vs ? def.f(mk) : "–"}</span>
               <span>{diff != null ? <Delta value={diff} text={def.d(diff)} good={def.good ?? "up"} plain={!def.good} /> : <span className="faint">–</span>}</span>
-              <span className="measure-bar" style={{ visibility: def.vs ? "visible" : "hidden" }}>
-                <motion.i initial={false} animate={{ width: `${(Math.abs(p) / top) * 100}%` }} transition={spring.morph} />
-                <motion.u initial={false} animate={{ left: `calc(${(Math.abs(mk ?? 0) / top) * 100}% - 1px)` }} transition={spring.morph} />
-              </span>
               <ChevronRight size={15} className="chev" />
             </button>
             <Expand open={isOpen}>
@@ -299,7 +270,7 @@ function YearGrid({ doc, view, range }) {
   }
   return (
     <Card
-      title="Calendar years"
+      title="Years"
       sub={mode === "excess" ? "Return minus market, pp" : "Return, %"}
       tools={<Segmented label="Year measure" value={mode} onChange={setMode} options={[{ value: "excess", label: "vs market" }, { value: "portfolio", label: "Portfolio" }, { value: "mkt", label: "Market" }]} />}
     >
@@ -323,11 +294,11 @@ function Decades({ doc, view, range, focus, setFocus }) {
   return (
     <Card
       title="Decades"
-      sub="Growth of 1 from the start of each decade"
+      sub="Growth of 1 per decade"
       tools={(
         <>
           <Legend items={[{ label: "Portfolio", color: C.portfolio }, { label: "Market", color: C.mkt }]} />
-          <Segmented label="Scale" value={shared ? "shared" : "own"} onChange={(v) => setShared(v === "shared")} options={[{ value: "own", label: "Independent" }, { value: "shared", label: "Shared" }]} />
+          <Segmented label="Scale" value={shared ? "shared" : "own"} onChange={(v) => setShared(v === "shared")} options={[{ value: "own", label: "Own axis" }, { value: "shared", label: "Shared axis" }]} />
         </>
       )}
     >
@@ -354,7 +325,8 @@ function Decades({ doc, view, range, focus, setFocus }) {
 
 const SPEEDS = [{ value: 1, label: "1×" }, { value: 2, label: "2×" }, { value: 4, label: "4×" }];
 
-function Replay({ doc, view, range, title }) {
+function Replay({ doc, view, win }) {
+  const range = win.shown;
   const [i0, i1] = range;
   const progress = useMotionValue(1);
   const [pos, setPos] = useState(i1);
@@ -395,25 +367,30 @@ function Replay({ doc, view, range, title }) {
   return (
     <Card
       title="Replay"
-      sub={title}
       flush
-      tools={<Legend items={[{ label: "Portfolio", color: C.portfolio }, { label: "Market", color: C.mkt }]} />}
+      tools={(
+        <>
+          <Span dates={doc.dates} win={win} />
+          <Legend items={[{ label: "Portfolio", color: C.portfolio }, { label: "Market", color: C.mkt }]} />
+        </>
+      )}
     >
       <div className="inner-split">
         <div style={{ minWidth: 0 }}>
           <div className="stats" style={{ padding: "0 8px" }}>
             <div className="stat"><span className="stat-label">Month</span><span className="stat-value"><Swap>{mon(doc.dates[at])}</Swap></span></div>
-            <div className="stat"><span className="stat-label">Portfolio</span><span className="stat-value"><Counter value={p[at]} format={money} /></span></div>
-            <div className="stat"><span className="stat-label">Market</span><span className="stat-value"><Counter value={mk[at]} format={money} /></span></div>
+            <div className="stat"><span className="stat-label">Portfolio</span><span className="stat-value num">{money(p[at])}</span></div>
+            <div className="stat"><span className="stat-label">Market</span><span className="stat-value num">{money(mk[at])}</span></div>
             <div className="stat">
               <span className="stat-label">Lead</span>
-              <span className={`stat-value ${p[at] >= mk[at] ? "up-text" : "down-text"}`}><Counter value={p[at] / mk[at] - 1} format={(v) => spct(v, 1)} /></span>
+              <span className={`stat-value num ${p[at] >= mk[at] ? "up-text" : "down-text"}`}>{spct(p[at] / mk[at] - 1, 1)}</span>
             </div>
           </div>
           <div style={{ padding: "4px 18px 0" }}>
             <LineChart
               x={doc.dates}
               domain={range}
+              onZoom={win.set}
               height={300}
               log
               reveal={progress}
@@ -443,7 +420,7 @@ function Replay({ doc, view, range, title }) {
                 <span className="rank">{mo.n}</span>
                 <span className="row-main">
                   <div className="row-title">{mo.title}</div>
-                  <div className="row-sub">{mon(doc.dates[mo.i])} · Market {spct(mo.mkt, 0)}</div>
+                  <div className="row-sub">{mon(doc.dates[mo.i])}, market {spct(mo.mkt, 0)}</div>
                 </span>
                 <span className={`row-value ${mo.portfolio >= mo.mkt ? "up-text" : "down-text"}`}>{spct(mo.portfolio, 0)}</span>
               </button>
@@ -455,20 +432,30 @@ function Replay({ doc, view, range, title }) {
   );
 }
 
-const PERIOD_NAMES = { full: "Full sample", ins: "In-sample", oos: "Out-of-sample" };
-
-export function Performance({ doc, view, basis, period, range }) {
-  const [focus, setFocus] = useState(null);
+export function Performance({ doc, view, period, range }) {
+  const [focus, setFocus] = useState(null);   // a decade picked in the grid
+  const dragged = useWindow(range);           // or a stretch dragged in the replay
   const decade = view.decades.find((d) => d.label === focus && d.from >= range[0] && d.to <= range[1]);
-  const zoom = decade ? [decade.from, decade.to] : range;
+  const win = {
+    shown: decade ? [decade.from, decade.to] : dragged.shown,
+    zoomed: !!decade || dragged.zoomed,
+    set: (w) => {
+      setFocus(null);
+      dragged.set(w);
+    },
+    reset: () => {
+      setFocus(null);
+      dragged.reset();
+    },
+  };
   return (
     <>
-      <Card title="Measures" sub={`${PERIOD_NAMES[period]}, ${basis === "net" ? "net of costs" : "gross"}`} flush>
+      <Card title="Measures" flush>
         <MeasureTable view={view} period={period} />
       </Card>
       <YearGrid doc={doc} view={view} range={range} />
       <Decades doc={doc} view={view} range={range} focus={decade ? focus : null} setFocus={setFocus} />
-      <Replay doc={doc} view={view} range={zoom} title={spanLabel(doc.dates, zoom[0], zoom[1])} />
+      <Replay doc={doc} view={view} win={win} />
     </>
   );
 }
@@ -488,20 +475,39 @@ function Drawdowns({ doc, view, period, range }) {
   const list = view.worst[period][who];
   const chosen = pick != null ? list[pick] : null;
   useEffect(() => setPick(null), [period, who]);
+  const dragged = useWindow(range);
+  // One of the five deepest shows itself with a year on either side. A drag in the chart takes over from it.
   const end = chosen ? chosen.to ?? range[1] : null;
-  const domain = chosen ? [Math.max(range[0], chosen.from - 12), Math.min(range[1], end + 12)] : range;
+  const win = {
+    shown: chosen ? [Math.max(range[0], chosen.from - 12), Math.min(range[1], end + 12)] : dragged.shown,
+    zoomed: !!chosen || dragged.zoomed,
+    set: (w) => {
+      setPick(null);
+      dragged.set(w);
+    },
+    reset: () => {
+      setPick(null);
+      dragged.reset();
+    },
+  };
   return (
     <Card
       title="Drawdown"
       sub="Loss from the previous high"
       flush
-      tools={<Legend items={[{ label: "Portfolio", color: C.portfolio }, { label: "Market", color: C.mkt }]} />}
+      tools={(
+        <>
+          <Span dates={doc.dates} win={win} />
+          <Legend items={[{ label: "Portfolio", color: C.portfolio }, { label: "Market", color: C.mkt }]} />
+        </>
+      )}
     >
       <div className="inner-split">
         <div style={{ padding: "6px 18px 14px", minWidth: 0 }}>
           <LineChart
             x={doc.dates}
-            domain={domain}
+            domain={win.shown}
+            onZoom={win.set}
             height={320}
             zero
             label="Drawdown of portfolio and market"
@@ -522,7 +528,7 @@ function Drawdowns({ doc, view, period, range }) {
                 <span className="rank">{k + 1}</span>
                 <span className="row-main">
                   <div className="row-title">{mon(doc.dates[d.from])} to {mon(doc.dates[d.trough])}</div>
-                  <div className="row-sub">{d.down} mo down · {d.up != null ? `${d.up} mo back` : "not recovered"}</div>
+                  <div className="row-sub">{d.down} mo down, {d.up != null ? `${d.up} mo back` : "not recovered"}</div>
                 </span>
                 <span className="row-value down-text">{pct(d.depth, 1)}</span>
               </button>
@@ -537,7 +543,7 @@ function Drawdowns({ doc, view, period, range }) {
 
 export function Risk({ doc, view, period, range }) {
   const [roll, setRoll] = useState("vol");
-  const perf = view.perf[period];
+  const win = useWindow(range);
   const dist = view.dist[period];
   const sp = dist.stats.portfolio;
   const sm = dist.stats.mkt;
@@ -548,64 +554,64 @@ export function Risk({ doc, view, period, range }) {
   const a = Math.max(0, used.indexOf(true) - 1);
   const b = Math.min(used.length - 1, used.lastIndexOf(true) + 1);
   const edges = dist.edges.slice(a, b + 2);
-  const tail = [
+  const shape = [
     ["Best month", spct(sp.best, 1), spct(sm.best, 1)],
-    ["Worst month", spct(sp.worst, 1), spct(sm.worst, 1)],
-    ["Months with a gain", pct(sp.positive, 0), pct(sm.positive, 0)],
-    ["Value at risk, 5%", spct(sp.var, 1), spct(sm.var, 1)],
-    ["Expected shortfall, 5%", spct(sp.cvar, 1), spct(sm.cvar, 1)],
+    ["Positive months", pct(sp.positive, 0), pct(sm.positive, 0)],
+    ["Ahead of market", pct(dist.capture.hit, 0), "–"],
     ["Skewness", num2(sp.skew), num2(sm.skew)],
     ["Excess kurtosis", num2(sp.kurt), num2(sm.kurt)],
   ];
   return (
     <>
-      <div className="stats boxed">
-        <Stat label="Volatility" value={perf.vol.portfolio} format={pct} sub={<Vs value={perf.vol.portfolio - perf.vol.mkt} good="down" />} />
-        <Stat label="Max drawdown" value={perf.mdd.portfolio} format={pct} sub={<Vs value={perf.mdd.portfolio - perf.mdd.mkt} />} />
+      <div className="stats boxed" style={{ "--n": 5 }}>
         <Stat label="Worst month" value={sp.worst} format={(v) => pct(v, 1)} sub={<Vs value={sp.worst - sm.worst} digits={1} />} />
-        <Stat label="Value at risk, 5%" value={sp.var} format={(v) => pct(v, 1)} sub={<Vs value={sp.var - sm.var} digits={1} />} />
-        <Stat label="Down capture" value={dist.capture.down} format={(v) => pct(v, 0)} sub={<span>Up capture {pct(dist.capture.up, 0)}</span>} />
+        <Stat label="VaR 5%" title="Value at risk: only 5% of months are worse" value={sp.var} format={(v) => pct(v, 1)} sub={<Vs value={sp.var - sm.var} digits={1} />} />
+        <Stat label="Shortfall 5%" title="Expected shortfall: the average of the worst 5% of months" value={sp.cvar} format={(v) => pct(v, 1)} sub={<Vs value={sp.cvar - sm.cvar} digits={1} />} />
+        <Stat label="Down capture" title="Portfolio return in months the market falls, as a share of the market's" value={dist.capture.down} format={(v) => pct(v, 0)} sub={<span>Falling markets</span>} />
+        <Stat label="Up capture" title="Portfolio return in months the market rises, as a share of the market's" value={dist.capture.up} format={(v) => pct(v, 0)} sub={<span>Rising markets</span>} />
       </div>
 
       <Drawdowns doc={doc} view={view} period={period} range={range} />
 
       <Card
-        title={rolling.title}
+        title="Rolling"
         sub={rolling.sub}
         tools={(
           <>
+            <Span dates={doc.dates} win={win} />
             <Legend items={legendOf(rolling.series)} />
             <Segmented label="Rolling measure" options={ROLLING} value={roll} onChange={setRoll} />
           </>
         )}
       >
-        <LineChart x={doc.dates} domain={range} height={280} label={rolling.title} {...rolling} />
+        <LineChart x={doc.dates} domain={win.shown} onZoom={win.set} height={280} label={rolling.title} {...rolling} />
       </Card>
 
-      <div className="cols wide-left">
-        <Card title="Monthly returns" sub="Number of months per 2% band" tools={<Legend items={[{ label: "Portfolio", color: C.portfolio, box: true }, { label: "Market", color: C.mkt }]} />}>
-          <Bars
-            height={280}
-            label="Distribution of monthly returns"
-            labels={edges.slice(0, -1).map(String)}
-            edges={edges.map(tpct)}
-            tipHead={(i) => `${tpct(edges[i])} to ${tpct(edges[i + 1])}`}
-            yFormat={tnum}
-            fill={0.82}
-            series={[{ key: "portfolio", label: "Portfolio", color: C.portfolio, values: dist.portfolio.slice(a, b + 1) }]}
-            outline={{ label: "Market", color: C.mkt, values: dist.mkt.slice(a, b + 1) }}
-          />
-        </Card>
-        <Card title="Tails" sub="Monthly returns" flush>
-          <table className="table tight">
-            <thead><tr><th /><th>Portfolio</th><th>Market</th></tr></thead>
-            <tbody>
-              {tail.map(([name, p, mk]) => <tr key={name}><td>{name}</td><td>{p}</td><td className="muted">{mk}</td></tr>)}
-              <tr><td>Months ahead of market</td><td>{pct(dist.capture.hit, 0)}</td><td className="muted">–</td></tr>
-            </tbody>
-          </table>
-        </Card>
-      </div>
+      <Card title="Distribution" sub="Monthly returns, months per 2% band" flush tools={<Legend items={[{ label: "Portfolio", color: C.portfolio, box: true }, { label: "Market", color: C.mkt }]} />}>
+        <div className="inner-split">
+          <div style={{ padding: "6px 18px 14px", minWidth: 0 }}>
+            <Bars
+              height={280}
+              label="Distribution of monthly returns"
+              labels={edges.slice(0, -1).map(String)}
+              edges={edges.map(tpct)}
+              tipHead={(i) => `${tpct(edges[i])} to ${tpct(edges[i + 1])}`}
+              yFormat={tnum}
+              fill={0.82}
+              series={[{ key: "portfolio", label: "Portfolio", color: C.portfolio, values: dist.portfolio.slice(a, b + 1) }]}
+              outline={{ label: "Market", color: C.mkt, values: dist.mkt.slice(a, b + 1) }}
+            />
+          </div>
+          <div className="aside" style={{ padding: "0 0 8px" }}>
+            <table className="table tight">
+              <thead><tr><th /><th>Portfolio</th><th>Market</th></tr></thead>
+              <tbody>
+                {shape.map(([name, p, mk]) => <tr key={name}><td>{name}</td><td>{p}</td><td className="muted">{mk}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </Card>
     </>
   );
 }

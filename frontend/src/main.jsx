@@ -18,15 +18,17 @@ const post = (type, data = {}) => window.parent.postMessage({ isStreamlitMessage
 function Root() {
   // doc: the last numbers. boot: Python's status while it is still loading, or its error.
   const [state, setState] = useState({ raw: null, doc: null, boot: null, n: 0 });
+  const [live, setLive] = useState(null);       // what each source delivered and its last connection test
   const counter = useRef(0);
   const last = useRef({});
 
   useEffect(() => {
     const onMessage = (event) => {
       if (event.source !== window.parent || event.data?.type !== "streamlit:render") return;
-      const { payload, n = 0 } = event.data.args ?? {};
+      const { payload, n = 0, live: status } = event.data.args ?? {};
       if (typeof payload !== "string") return;
       counter.current = Math.max(counter.current, n);
+      if (typeof status === "string") setLive(JSON.parse(status));
       setState((s) => {
         if (s.raw === payload) return s.n === n ? s : { ...s, n };
         const data = JSON.parse(payload);
@@ -60,7 +62,7 @@ function Root() {
     <AnimatePresence mode="wait" initial={false}>
       {doc ? (
         <motion.div key="app" style={{ height: "100%" }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: dur.standard }}>
-          <App fresh={doc} answered={boot ? -1 : n} send={request} />
+          <App fresh={doc} answered={boot ? -1 : n} send={request} live={live} />
         </motion.div>
       ) : (
         <motion.div key="boot" style={{ height: "100%" }} exit={{ opacity: 0 }} transition={{ duration: dur.fast }}>
