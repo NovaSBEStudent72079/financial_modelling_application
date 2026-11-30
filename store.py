@@ -17,6 +17,7 @@ RETRY_AFTER = 120     # seconds a failed source is left alone before the next tr
 CPI_PATIENCE = 6      # seconds the first page waits for CPI before it goes ahead without it
 KEEP = 160            # calculated pages kept in memory, about 230 KB each
 PING_PAUSE = 10       # seconds between two connection tests
+BLS_PAUSE = 900       # the BLS allows 25 requests a day without a key, so its test is repeated less often
 
 _loaders = ThreadPoolExecutor(max_workers=3, thread_name_prefix="load")
 _files = ThreadPoolExecutor(max_workers=2, thread_name_prefix="french")
@@ -114,9 +115,12 @@ def value(name):
 def _ping(name):
     import strategy as s
 
+    route = note("cpi") if name == "cpi" and status("cpi") == "ready" else None
+    last = _pings.get(name)
+    if route == "BLS API" and last and last["ok"] and time.time() - last["at"] < BLS_PAUSE:
+        return                                                     # the last answer stands
     began = time.perf_counter()
     try:
-        route = note("cpi") if name == "cpi" and status("cpi") == "ready" else None
         result = {"ok": True, "code": s.ping(name, route=route, fred_key=_settings.get("fred_key"))}
     except Exception as error:
         result = {"ok": False, "error": type(error).__name__}      # the name only: a message could hold an address

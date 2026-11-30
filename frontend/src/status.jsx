@@ -17,8 +17,8 @@ const GAP = 8;
 const TOTAL = SOURCES.length * CARD + (SOURCES.length - 1) * GAP;
 const LINES = 52;
 
-// The last connection test decides. Before the first one, the download does.
-const stateOf = (s) => (s?.ping ? (s.ping.ok ? "ok" : "fail") : s?.state === "ready" ? "ok" : s?.state === "failed" ? "fail" : "wait");
+// OK means the data is loaded. A connection test that fails later shows in the ping, the data stays in memory.
+const stateOf = (s) => (s?.state === "ready" ? "ok" : s?.state === "failed" ? "fail" : "wait");
 const clock = (at) => new Date(at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 function Source({ def, s = {} }) {
@@ -32,7 +32,7 @@ function Source({ def, s = {} }) {
       </div>
       <div className="flow-line">{def.what(s)}</div>
       <div className="flow-facts">
-        <span><i>Ping</i><b>{s.ping?.ok ? <Counter value={s.ping.ms} format={(v) => `${v} ms`} /> : s.ping ? "none" : "–"}</b></span>
+        <span><i>Ping</i><b className={s.ping && !s.ping.ok ? "down-text" : ""}>{s.ping?.ok ? <Counter value={s.ping.ms} format={(v) => `${v} ms`} /> : s.ping ? "none" : "–"}</b></span>
         <span><i>Months</i><b>{isNum(s.rows) ? num(s.rows, 0) : "–"}</b></span>
         <span><i>Period</i><b>{s.first ? `${mon(s.first)} – ${mon(s.last)}` : "–"}</b></span>
       </div>
