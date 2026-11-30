@@ -256,3 +256,21 @@ at.session_state["dashboard"] = {"a": {}, "n": 4}
 at.run()
 assert not at.exception and all(sent(at, "live")["sources"][name]["ping"]["ok"] for name in store.SOURCES)
 print("app.py: loading status, numbers, changed assumptions, connection test")
+
+# An update of the files under a running app: the copies in memory are replaced, whoever is connected.
+import os  # noqa: E402
+import types  # noqa: E402
+
+before = types.ModuleType("store")                          # a copy from before this check existed
+sys.modules["store"] = before
+at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120).run()
+fresh = sys.modules["store"]
+assert not at.exception and fresh is not before and fresh is not store and sent(at)["boot"] is True
+os.utime(ROOT / "strategy.py")                              # a newer file, as after a push
+at.run()
+assert not at.exception and sys.modules["store"] is not fresh and sys.modules["store"].FILES == sys.modules["store"].files()
+latest = sys.modules["store"]
+at.run()
+assert not at.exception and sys.modules["store"] is latest  # nothing changed: the copy stays
+print("app.py: modules replaced after an update of the files")
+

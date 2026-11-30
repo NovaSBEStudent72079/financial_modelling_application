@@ -6,11 +6,25 @@ in the background and at the same time. For the status menu it also notes what
 every download brought and can test the connections. Nothing here imports Streamlit.
 """
 import json
+import os
 import queue
+import sys
 import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+
+OWN = ("store", "strategy", "dashboard")   # the app's own modules
+
+
+def files():
+    """When each of the app's modules was last written."""
+    folder = os.path.dirname(os.path.abspath(__file__))
+    return tuple(os.stat(os.path.join(folder, f"{name}.py")).st_mtime_ns for name in OWN)
+
+
+FILES = files()                 # the files this copy was loaded from. app.py compares them with the disk to notice an update
+_this = sys.modules[__name__]   # this copy of the module
 
 SOURCES = ("french", "cpi", "etf")
 RETRY_AFTER = 120     # seconds a failed source is left alone before the next try
@@ -29,6 +43,7 @@ _failed = {}          # source -> time it failed
 _pages = OrderedDict()  # (assumptions, source states) -> JSON of the page
 _once = {}            # the notebook table, calculated one time
 _ahead = queue.Queue()  # pages to calculate before anyone asks
+_worker = None        # the thread that works through them
 _queued = set()
 _waiting = 0          # page views being answered right now
 _settings = {}        # set by app.py: the optional FRED key
@@ -217,8 +232,12 @@ def answer(assumptions, extra=None):
 
 # ---------- Pages calculated ahead ----------
 def _work():
-    while True:
-        assumptions, extra = _ahead.get()
+    # ends by itself once app.py has loaded a newer copy of this module in its place
+    while sys.modules.get(__name__) is _this:
+        try:
+            assumptions, extra = _ahead.get(timeout=20)
+        except queue.Empty:
+            continue
         while _waiting > 0:
             time.sleep(0.05)
         try:
@@ -230,9 +249,11 @@ def _work():
 
 def prepare(requests, extra=None):
     """Calculate these pages in the background, one after the other."""
+    global _worker
     for assumptions in requests:
         if assumptions not in _queued and len(_queued) < 40:
             _queued.add(assumptions)
             _ahead.put((assumptions, extra))
-    if requests and not any(t.name == "ahead" for t in threading.enumerate()):
-        threading.Thread(target=_work, name="ahead", daemon=True).start()
+    if requests and (_worker is None or not _worker.is_alive()):
+        _worker = threading.Thread(target=_work, name="ahead", daemon=True)
+        _worker.start()

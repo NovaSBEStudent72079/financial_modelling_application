@@ -12,12 +12,22 @@ Run locally with:  streamlit run app.py
 """
 import json
 import os
+import sys
 from pathlib import Path
 
 import streamlit as st
 import streamlit.components.v1 as components
 
-import store
+# Streamlit Community Cloud updates the files of a running app in place, but Python keeps the
+# modules it has imported. Streamlit reloads them only for a browser tab that is open at that
+# moment. A later visitor would get the new app.py together with the old modules. So when a
+# file is newer than the copy in memory, the app's own modules are dropped and imported again.
+loaded = sys.modules.get("store")
+if loaded is not None and (not hasattr(loaded, "FILES") or loaded.FILES != loaded.files()):
+    for name in ("store", "strategy", "dashboard"):
+        sys.modules.pop(name, None)
+
+import store  # noqa: E402
 
 ROOT = Path(__file__).parent
 EXTRA = {"github": "https://github.com/NovaSBEStudent72079/financial_modelling_application"}
