@@ -43,46 +43,112 @@ const KEYS = ["years", "split", "freq", "calibrated", "weight", "tc", "threshold
 const toRequest = (a) => ({ ...Object.fromEntries(KEYS.map((k) => [k, a[k]])), weight: a.calibrated ? null : a.weight });
 const same = (a, b) => JSON.stringify(toRequest(a)) === JSON.stringify(toRequest(b));
 
-export default function App({ doc, answered, send }) {
+// True only once `on` has lasted `ms`. Keeps a quick answer from flashing a loading state.
+function useLag(on, ms) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!on) {
+      setLate(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(timer);
+  }, [on, ms]);
+  return late;
+}
+
+// A thin line under the top bar: creeps forward while Python works, runs to the end when it has answered.
+function TopProgress({ active }) {
+  return (
+    <AnimatePresence>
+      {active && (
+        <motion.span
+          className="top-progress"
+          initial={{ scaleX: 0, opacity: 1 }}
+          animate={{ scaleX: 0.9, transition: { duration: 5, ease: [0.1, 0.7, 0.2, 1] } }}
+          exit={{ scaleX: 1, opacity: 0, transition: { scaleX: { duration: 0.2 }, opacity: { duration: 0.25, delay: 0.15 } } }}
+        />
+      )}
+    </AnimatePresence>
+  );
+}
+
+const keyOf = (a) => JSON.stringify(toRequest(a));
+const SOURCES = [["french", "French"], ["cpi", "FRED"], ["etf", "Yahoo"]];
+
+export default function App({ fresh, answered, send }) {
   const [page, setPage] = useState("overview");
   const [period, setPeriod] = useState("full");
   const [basis, setBasis] = useState("gross");
   const [panel, setPanel] = useState(() => window.innerWidth >= 1340);
-  const [draft, setDraft] = useState(doc.assumptions);
+  const [draft, setDraft] = useState(fresh.assumptions);
   const [sent, setSent] = useState(answered);
-  const [wantEtf, setWantEtf] = useState(false);
+  const [recalled, setRecalled] = useState(null);   // a page seen before, shown until Python has confirmed it
+  const seen = useRef(new Map());                   // pages by their assumptions
+  const asked = useRef({ n: answered, key: keyOf(fresh.assumptions) });
   const dirty = useRef(false);
-  const count = useRef(answered);
+  const pause = useRef(0);
+  const polls = useRef(0);
+  const latest = useRef(draft);
+  latest.current = draft;
   const scroller = useRef(null);
+  const doc = recalled ?? fresh;
 
-  const request = (a, etf, retry = false) => {
-    count.current += 1;
-    setSent(count.current);
-    send({ a: toRequest(a), etf, n: count.current, retry });
+  // Send the assumptions to Python. A page seen before is shown at once, the answer then replaces it.
+  const request = (a, { quiet = false, ...more } = {}) => {
+    const key = keyOf(a);
+    const n = send({ a: toRequest(a), ...more });
+    asked.current = { n, key };
+    if (quiet) return;
+    const hit = seen.current.get(key) ?? null;
+    setRecalled(hit);
+    if (!hit) setSent(n);
   };
-  // A control changes the draft at once. The request goes out when the hand has rested for a moment.
-  const change = (patch) => {
+  // A control changes the draft at once. Buttons send right away, sliders once the hand has rested.
+  const change = (patch, rest = 0) => {
     dirty.current = true;
+    pause.current = rest;
     setDraft((d) => ({ ...d, ...patch }));
+  };
+  const apply = (a) => {
+    dirty.current = true;
+    pause.current = 0;
+    setDraft(a);
   };
   useEffect(() => {
     if (!dirty.current) return undefined;
     const timer = setTimeout(() => {
       dirty.current = false;
-      request(draft, wantEtf);
-    }, 320);
+      request(draft);
+    }, pause.current);
     return () => clearTimeout(timer);
   }, [draft]);
-  // Python may pull a value back into its range, so its answer replaces the draft.
+  // An answer from Python: remember the page. Python may have pulled a value back into range, so it also corrects the draft.
   useEffect(() => {
-    if (!dirty.current && answered === count.current) setDraft(doc.assumptions);
-  }, [doc, answered]);
-  // ETF prices are loaded when the page is opened for the first time.
-  useEffect(() => {
-    if (page === "etfs" && !wantEtf) {
-      setWantEtf(true);
-      request(draft, true);
+    const pages = seen.current;
+    pages.set(keyOf(fresh.assumptions), fresh);
+    if (answered >= asked.current.n) {
+      pages.set(asked.current.key, fresh);
+      setRecalled(null);
+      if (!dirty.current) setDraft(fresh.assumptions);
     }
+    while (pages.size > 24) pages.delete(pages.keys().next().value);
+  }, [fresh, answered]);
+  // A source that was still loading when this page was calculated: ask again until it has arrived.
+  useEffect(() => {
+    const late = Object.values(fresh.sources ?? {}).includes("loading");
+    if (!late || polls.current > 60) return undefined;
+    const timer = setTimeout(() => {
+      polls.current += 1;
+      if (!dirty.current) request(latest.current, { quiet: true });
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [fresh, answered]);
+  // Once at the start: name the saved views, so Python can calculate them before anyone clicks.
+  useEffect(() => {
+    request(draft, { quiet: true, warm: PRESETS.map((p) => toRequest(preset(p))) });
+  }, []);
+  useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
   }, [page]);
 
@@ -93,6 +159,7 @@ export default function App({ doc, answered, send }) {
     return a;
   };
   const pending = answered < sent;
+  const stale = useLag(pending, 220);
   const current = PAGES.find((p) => p.id === page);
   const View = current.view;
   const a = doc.assumptions;
@@ -127,15 +194,21 @@ export default function App({ doc, answered, send }) {
         <div className="side-label">Saved views</div>
         <div className="presets">
           {PRESETS.map((p) => (
-            <button key={p.id} type="button" className="nav-item" aria-pressed={same(draft, preset(p))} onClick={() => { dirty.current = true; setDraft(preset(p)); }}>
+            <button key={p.id} type="button" className="nav-item" aria-pressed={same(draft, preset(p))} onClick={() => apply(preset(p))}>
               <span className="preset-dot" />
               <span>{p.label}</span>
             </button>
           ))}
         </div>
         <div className="side-foot">
-          <div className={`status ${doc.infl ? "" : "warn"}`}><i />Data to {mon(doc.dates[T])}</div>
-          <div>{doc.infl ? "French library, FRED" : "French library. FRED did not answer"}</div>
+          <div className="status"><i />Data to {mon(doc.dates[T])}</div>
+          <div className="sources">
+            {SOURCES.map(([key, name]) => {
+              const state = doc.sources?.[key] ?? "ready";
+              const tone = state === "ready" ? "ok" : state === "loading" ? "wait" : "fail";
+              return <span key={key} className={tone} title={state === "ready" ? `${name}: loaded` : state === "loading" ? `${name}: loading` : `${name}: no answer`}><i />{name}</span>;
+            })}
+          </div>
         </div>
       </aside>
 
@@ -159,10 +232,11 @@ export default function App({ doc, answered, send }) {
           <Button aria-pressed={panel} title="Assumptions" onClick={() => setPanel((v) => !v)}>
             <SlidersHorizontal size={14} />{!panel && <span className="hide-narrow">Assumptions</span>}
           </Button>
+          <TopProgress active={pending} />
         </header>
         <motion.div className="content" ref={scroller} layoutScroll>
           <AnimatePresence mode="wait" initial>
-            <motion.div key={page} className="page" variants={pageVariants} initial="hidden" animate="show" exit={{ opacity: 0, transition: { duration: dur.instant } }}>
+            <motion.div key={page} className={`page ${stale ? "stale" : ""}`} aria-busy={pending} variants={pageVariants} initial="hidden" animate="show" exit={{ opacity: 0, transition: { duration: dur.instant } }}>
               <header className="page-head">
                 <TextReveal text={current.title} className="h1" />
                 <div className="chips">
@@ -173,7 +247,7 @@ export default function App({ doc, answered, send }) {
                   <span className="chip"><Swap>{spanLabel(doc.dates, window_[0], window_[1])}</Swap></span>
                 </div>
               </header>
-              <View doc={doc} view={doc[basis]} basis={basis} period={current.period ? period : "full"} range={window_} go={setPage} change={change} pending={pending} retryEtf={() => request(draft, true, true)} />
+              <View doc={doc} view={doc[basis]} basis={basis} period={current.period ? period : "full"} range={window_} go={setPage} change={change} pending={pending} retry={() => request(draft, { retry: true })} />
             </motion.div>
           </AnimatePresence>
         </motion.div>
@@ -182,7 +256,7 @@ export default function App({ doc, answered, send }) {
       <AnimatePresence initial={false}>
         {panel && (
           <motion.aside className="panel-wrap" initial={{ width: 0 }} animate={{ width: 312 }} exit={{ width: 0 }} transition={spring.morph}>
-            <Assumptions doc={doc} draft={draft} change={change} isDefault={same(draft, defaults)} close={() => setPanel(false)} reset={() => { dirty.current = true; setDraft(defaults); }} />
+            <Assumptions doc={doc} draft={draft} change={change} isDefault={same(draft, defaults)} close={() => setPanel(false)} reset={() => apply(defaults)} />
           </motion.aside>
         )}
       </AnimatePresence>
@@ -217,7 +291,7 @@ function Assumptions({ doc, draft, change, isDefault, reset, close }) {
             max={maxYear}
             minGap={2 * gap}
             value={draft.years}
-            onChange={(years) => change({ years, split: clamp(draft.split, years[0] + gap - 1, years[1] - gap) })}
+            onChange={(years) => change({ years, split: clamp(draft.split, years[0] + gap - 1, years[1] - gap) }, 220)}
           />
         </div>
         <div className="field">
@@ -225,7 +299,7 @@ function Assumptions({ doc, draft, change, isDefault, reset, close }) {
             <span className="field-label">In-sample ends</span>
             <span className="field-value">Dec {draft.split}</span>
           </div>
-          <Slider label="In-sample ends" min={draft.years[0] + gap - 1} max={draft.years[1] - gap} value={draft.split} onChange={(split) => change({ split })} />
+          <Slider label="In-sample ends" min={draft.years[0] + gap - 1} max={draft.years[1] - gap} value={draft.split} onChange={(split) => change({ split }, 220)} />
         </div>
       </div>
 
@@ -245,7 +319,7 @@ function Assumptions({ doc, draft, change, isDefault, reset, close }) {
               <Counter value={weight} format={(v) => `${v}%`} /> / <Counter value={100 - weight} format={(v) => `${v}%`} />
             </span>
           </div>
-          <Slider accent label="Energy weight" min={0} max={100} value={weight} disabled={draft.calibrated} format={(v) => `${v}%`} onChange={(w) => change({ weight: w })} />
+          <Slider accent label="Energy weight" min={0} max={100} value={weight} disabled={draft.calibrated} format={(v) => `${v}%`} onChange={(w) => change({ weight: w }, 220)} />
         </div>
       </div>
 
@@ -253,13 +327,13 @@ function Assumptions({ doc, draft, change, isDefault, reset, close }) {
         <div className="field">
           <div className="field-row">
             <span className="field-label">Trading costs</span>
-            <Stepper label="trading costs" min={0} max={50} step={5} value={draft.tc} format={(v) => `${v} bps`} onChange={(tc) => change({ tc })} />
+            <Stepper label="trading costs" min={0} max={50} step={5} value={draft.tc} format={(v) => `${v} bps`} onChange={(tc) => change({ tc }, 140)} />
           </div>
         </div>
         <div className="field">
           <div className="field-row">
             <span className="field-label">Inflation threshold</span>
-            <Stepper label="inflation threshold" min={2} max={10} step={0.5} value={draft.threshold} format={(v) => `${v.toFixed(1)}%`} onChange={(threshold) => change({ threshold })} />
+            <Stepper label="inflation threshold" min={2} max={10} step={0.5} value={draft.threshold} format={(v) => `${v.toFixed(1)}%`} onChange={(threshold) => change({ threshold }, 140)} />
           </div>
         </div>
       </div>

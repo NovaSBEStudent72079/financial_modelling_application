@@ -12,10 +12,32 @@ import { FREQS, MEASURES, RULES, Status, Vs } from "./parts.jsx";
 const FOUR = ["portfolio", "energy", "food", "mkt"];
 
 // ---------- Inflation ----------
-export function Inflation({ doc, view }) {
+// What a page shows in place of numbers from a source that is not there (yet).
+function Missing({ state, name, note, retry, pending }) {
+  if (state === "loading") {
+    return (
+      <Card title={`Loading ${name}`}>
+        <div style={{ display: "grid", gap: 12 }}>
+          {[100, 92, 96, 70].map((w, i) => <Skeleton key={i} width={`${w}%`} height={i === 0 ? 180 : 14} delay={i * 0.08} />)}
+        </div>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      <div className="empty" style={{ gap: 12 }}>
+        <span>{name} did not load. The other pages work without it.</span>
+        {note && <span className="mono">{note}</span>}
+        <Button onClick={retry} disabled={pending}><RotateCcw size={14} />Try again</Button>
+      </div>
+    </Card>
+  );
+}
+
+export function Inflation({ doc, view, retry, pending }) {
   const inf = view.inflation;
   if (!inf || !doc.infl) {
-    return <Card><div className="empty">CPI data did not load. FRED did not answer, the other pages work without it.</div></Card>;
+    return <Missing state={doc.sources?.cpi} name="CPI data" note={doc.cpiNote} retry={retry} pending={pending} />;
   }
   const threshold = doc.assumptions.threshold / 100;
   const bands = runs(doc.high).map((r) => ({ ...r, tone: "warn" }));
@@ -423,27 +445,23 @@ export function Costs({ doc, change }) {
 // ---------- ETF check ----------
 const ETF_ERRORS = { overlap: "This sample ends before XLE and XLP have two years of history." };
 
-export function Etfs({ doc, pending, retryEtf }) {
+export function Etfs({ doc, pending, retry }) {
   const e = doc.etf;
   if (!e) {
     return (
       <>
         <div className="stats boxed">
-          {[0, 1, 2, 3].map((k) => <div key={k} className="stat"><Skeleton width={110} height={12} delay={k * 0.08} /><Skeleton width={84} height={24} delay={k * 0.08} /><Skeleton width={64} height={12} delay={k * 0.08} /></div>)}
+          {[0, 1, 2, 3, 4].map((k) => <div key={k} className="stat"><Skeleton width="70%" height={12} delay={k * 0.08} /><Skeleton width="55%" height={24} delay={k * 0.08} /><Skeleton width="45%" height={12} delay={k * 0.08} /></div>)}
         </div>
         <Card title="Growth of 1" sub="Loading XLE and XLP from Yahoo Finance"><Skeleton height={300} /></Card>
       </>
     );
   }
+  if (e.error === "overlap") {
+    return <Card><div className="empty">{ETF_ERRORS.overlap}</div></Card>;
+  }
   if (e.error) {
-    return (
-      <Card>
-        <div className="empty" style={{ gap: 14 }}>
-          <span>{ETF_ERRORS[e.error] ?? `ETF prices did not load (${e.error}). Yahoo Finance did not answer.`}</span>
-          {!ETF_ERRORS[e.error] && <Button onClick={retryEtf} disabled={pending}><RotateCcw size={14} />Try again</Button>}
-        </div>
-      </Card>
-    );
+    return <Missing state="failed" name="ETF prices" note={`Yahoo Finance: ${e.error}`} retry={retry} pending={pending} />;
   }
   const t = e.tracking;
   const perf = e.perf;
@@ -519,18 +537,21 @@ export function Etfs({ doc, pending, retryEtf }) {
 // ---------- Method ----------
 const SOURCES = [
   {
+    key: "french",
     name: "Kenneth French Data Library",
     what: "49 Industry Portfolios (Oil, Food), value-weighted monthly returns. Market and T-bill rate from the Fama/French factors.",
     api: 'pandas_datareader "famafrench"',
     url: "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html",
   },
   {
+    key: "cpi",
     name: "FRED",
     what: "Consumer price index CPIAUCSL. Its change on a year earlier marks the high-inflation months.",
     api: 'pandas_datareader "fred"',
     url: "https://fred.stlouisfed.org/series/CPIAUCSL",
   },
   {
+    key: "etf",
     name: "Yahoo Finance",
     what: "Adjusted monthly prices of XLE and XLP for the ETF check.",
     api: "yfinance",
@@ -547,6 +568,7 @@ const STEPS = [
 
 export function Method({ doc }) {
   const table = doc.check.table;
+  const state = (key) => doc.sources?.[key] ?? "ready";
   return (
     <>
       <Card title="Data" sub="Loaded through the same APIs as the notebook">
@@ -556,6 +578,11 @@ export function Method({ doc }) {
               <div className="source-name">{s.name}<a className="btn ghost square" href={s.url} target="_blank" rel="noreferrer" aria-label={`Open ${s.name}`}><ExternalLink size={14} /></a></div>
               <p className="muted" style={{ fontSize: 13 }}>{s.what}</p>
               <code>{s.api}</code>
+              <span style={{ marginTop: 4 }}>
+                {state(s.key) === "ready" && <Badge tone="good">{s.key === "cpi" && doc.cpiNote && doc.cpiNote !== "FRED" ? `Loaded via ${doc.cpiNote}` : "Loaded"}</Badge>}
+                {state(s.key) === "loading" && <Badge tone="watch">Loading</Badge>}
+                {state(s.key) !== "ready" && state(s.key) !== "loading" && <Badge tone="risk">No answer</Badge>}
+              </span>
             </div>
           ))}
         </div>

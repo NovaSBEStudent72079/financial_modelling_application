@@ -198,7 +198,7 @@ export function Overview({ doc, view, period, range, go }) {
                 ))}
               </tbody>
             </table>
-          ) : <div className="empty">CPI data did not load</div>}
+          ) : <div className="empty">{doc.sources?.cpi === "loading" ? "CPI is still loading" : "CPI data did not load"}</div>}
           {view.inflation && (
             <div style={{ marginTop: 10 }}>
               <KV label="High-inflation months">{view.inflation.count} of {view.inflation.months}</KV>

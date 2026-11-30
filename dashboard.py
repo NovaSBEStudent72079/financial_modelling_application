@@ -38,8 +38,15 @@ COLUMNS = {"Portfolio": "portfolio", "Energy": "energy", "Food": "food", "Market
 
 
 def normalise(a):
-    """Assumptions from the browser, pulled back inside what the data allows."""
-    a = {**DEFAULTS, **{k: v for k, v in (a or {}).items() if k in DEFAULTS}}
+    """Assumptions from the browser, pulled back inside what the data allows. Anything unreadable becomes the notebook setting."""
+    try:
+        return _clean(a if isinstance(a, dict) else {})
+    except (TypeError, ValueError):
+        return _clean({})
+
+
+def _clean(a):
+    a = {**DEFAULTS, **{k: v for k, v in a.items() if k in DEFAULTS}}
     first, last = sorted(int(v) for v in a["years"])
     first = min(max(first, FIRST_YEAR), LAST_YEAR - 2 * MIN_YEARS)
     last = min(max(last, first + 2 * MIN_YEARS), LAST_YEAR)
@@ -58,7 +65,15 @@ def pack(x, digits=6):
     """Plain JSON types: lists, rounded floats, None for missing, ISO dates."""
     if isinstance(x, dict):
         return {str(k): pack(v, digits) for k, v in x.items()}
-    if isinstance(x, (pd.Series, pd.Index, np.ndarray)):
+    if isinstance(x, pd.DatetimeIndex):
+        return x.strftime("%Y-%m-%d").tolist()
+    if isinstance(x, (pd.Series, pd.Index)):
+        x = x.to_numpy()
+    if isinstance(x, np.ndarray):
+        if x.dtype.kind == "f":             # a whole series at once: much faster than number by number
+            rounded = np.round(x, digits)
+            values = rounded.tolist()
+            return values if np.isfinite(rounded).all() else [v if math.isfinite(v) else None for v in values]
         return [pack(v, digits) for v in x.tolist()]
     if isinstance(x, (list, tuple)):
         return [pack(v, digits) for v in x]
@@ -253,14 +268,22 @@ def inflation_views(r, cpi, threshold):
             "real": {"portfolio": real(r["portfolio"]), "mkt": real(r["mkt"]), "inflation": monthly.mean() * 12}}
 
 
-def views(r, ins, oos, cpi, threshold, infl):
+def measures(parts, reuse=None):
+    """Notebook measures per part of the sample. Costs change only the portfolio column, the rest can be reused."""
+    if reuse is None:
+        return {name: s.performance_table(part) for name, part in parts.items()}
+    return {name: reuse[name].assign(Portfolio=s.performance(part["portfolio"], part["mkt"], part["rf"]))
+            for name, part in parts.items()}
+
+
+def views(r, ins, oos, cpi, threshold, infl, frames):
     """Everything that depends on the portfolio's return series, for the full sample and both parts of it."""
     parts = {"full": r, "ins": r.loc[ins], "oos": r.loc[oos]}
     # Drawdowns restart in the out-of-sample part, as the notebook's max drawdown does when it gets only those months.
     dd = {name: {c: drawdown(part[c]) for c in ("portfolio", "mkt")} for name, part in parts.items()}
     shift = {"full": 0, "ins": 0, "oos": len(ins)}
     return {"growth": s.cumulative(r["portfolio"]),
-            "perf": {name: table(s.performance_table(part)) for name, part in parts.items()},
+            "perf": {name: table(frame) for name, frame in frames.items()},
             "rolling": rolling(r),
             "dd": {name: {c: dd[name][c].reindex(r.index) for c in dd[name]} for name in ("full", "oos")},
             "worst": {name: {c: worst_drawdowns(dd[name][c], shift[name]) for c in dd[name]} for name in parts},
@@ -283,6 +306,10 @@ def build(data_all, cpi, assumptions, etf=None, etf_error=None):
     bt, results = s.run_backtest(data, w, a["freq"], tc)
     ins, oos = (part.index for part in s.split_sample(data, split))
     infl, high = (None, None) if cpi is None else s.inflation_regime(cpi, data.index, threshold)
+    net = results.assign(portfolio=bt["net"])
+    parts = lambda r: {"full": r, "ins": r.loc[ins], "oos": r.loc[oos]}
+    gross_frames = measures(parts(results))
+    net_frames = measures(parts(net), reuse=gross_frames)
 
     doc = {
         "assumptions": {**a, "weight": weight, "weightCal": round(w_cal * 100), "feasible": feasible},
@@ -290,8 +317,8 @@ def build(data_all, cpi, assumptions, etf=None, etf_error=None):
         "dates": s.cumulative(data["mkt"]).index, "splitIndex": len(ins), "window": WINDOW,
         "growth": {c: s.cumulative(data[c]) for c in ("mkt", "energy", "food")},
         "infl": infl, "high": None if high is None else high.astype(int),
-        "gross": views(results, ins, oos, cpi, threshold, infl),
-        "net": views(results.assign(portfolio=bt["net"]), ins, oos, cpi, threshold, infl),
+        "gross": views(results, ins, oos, cpi, threshold, infl, gross_frames),
+        "net": views(net, ins, oos, cpi, threshold, infl, net_frames),
         "curve": curve, "attribution": attribution(data, w, a["freq"], bt),
         "costs": cost_views(data, w, a["freq"], tc, bt),
     }
@@ -330,5 +357,5 @@ def etf_views(data, etf, w, freq, tc):
 
 def notebook_check(data_all):
     """Full-sample table at notebook settings, for comparison with section 9 of the notebook."""
-    w, _, _, _ = s.calibrate_weight(data_all, s.SPLIT, s.REBAL_FREQ)
+    w, _, _ = weight_curve(data_all, s.SPLIT, s.REBAL_FREQ)   # the notebook rule, see weight_curve
     return pack({"weight": round(w * 100), "table": table(s.performance_table(s.run_backtest(data_all, w, s.REBAL_FREQ, s.TC)[1]))})

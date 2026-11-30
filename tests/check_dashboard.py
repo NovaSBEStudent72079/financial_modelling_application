@@ -104,12 +104,115 @@ for ask in ({"years": [2025, 1900], "split": 1800}, {"freq": "X", "tc": 999, "th
 assert d.build(data_all, None, None)["gross"]["inflation"] is None
 print("out-of-range requests and missing CPI handled")
 
-# app.py runs, also with a request from the page.
+# CPI: when FRED does not answer the way the notebook asks, the other routes deliver the same series.
+import requests  # noqa: E402
+
+truth = s.load_cpi()
+assert truth.attrs["route"] == "FRED"
+raw = s._cpi_reader("1959-01-01", s.END)
+
+
+class Reply:
+    def __init__(self, body):
+        self.body = body
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.body
+
+
+def fred_api(url, params=None, timeout=None):
+    rows = raw.loc[params["observation_start"]:params["observation_end"]]
+    return Reply({"observations": [{"date": day.strftime("%Y-%m-%d"), "value": f"{v:.3f}"} for day, v in rows.items()]})
+
+
+def bls_api(url, json=None, timeout=None):
+    rows = raw.loc[f"{json['startyear']}-01-01":f"{json['endyear']}-12-31"]
+    data = [{"year": str(day.year), "period": f"M{day.month:02d}", "value": f"{v:.3f}"} for day, v in rows.items()]
+    return Reply({"status": "REQUEST_SUCCEEDED", "Results": {"series": [{"data": data[::-1]}]}})
+
+
+def closed(*args, **kwargs):
+    raise requests.ConnectionError("https://example.org/?api_key=SECRET")
+
+
+keep = s._cpi_reader, requests.get, requests.post
+s._cpi_reader, requests.get, requests.post = closed, fred_api, bls_api
+for key, route in (("KEY", "FRED API"), (None, "BLS API")):
+    other = s.load_cpi(fred_key=key)
+    assert other.attrs["route"] == route and other.index.equals(truth.index) and (other - truth).abs().max() < 1e-9
+    assert s.inflation_regime(other, data_all.index)[1].equals(s.inflation_regime(truth, data_all.index)[1])
+requests.get = requests.post = closed
+try:
+    s.load_cpi(fred_key="KEY")
+    raise AssertionError("should have failed")
+except ConnectionError as error:
+    assert "SECRET" not in str(error) and "http" not in str(error), error     # the message names routes, never addresses or keys
+s._cpi_reader, requests.get, requests.post = keep
+print("CPI fallback routes return the same series")
+
+# store.py: downloads in the background, pages kept, a failed source left alone for a while.
+import time  # noqa: E402
+
+import store  # noqa: E402
+
+store.start()
+assert all(store._jobs[name].result() is not None for name in store.SOURCES) and set(store.statuses().values()) == {"ready"}
+request = json.dumps(d.normalise({"freq": "M"}), sort_keys=True)
+assert not store.cached(request)
+first = store.answer(request, {"github": "x"})
+began = time.perf_counter()
+assert store.answer(request) is first and time.perf_counter() - began < 0.01 and store.cached(request)
+page = json.loads(first)
+assert page["assumptions"]["freq"] == "M" and page["sources"] == {"french": "ready", "cpi": "ready", "etf": "ready"} and page["cpiNote"] == "FRED"
+assert page["etf"]["perf"]["ret"]["etf"] is not None and page["check"]["weight"] == round(s.calibrate_weight(data_all, s.SPLIT, s.REBAL_FREQ)[0] * 100)
+
+real = s.load_etfs
+s.load_etfs = closed
+store._jobs.pop("etf")
+store.start()
+store._jobs["etf"].exception()
+failed = store._jobs["etf"]
+assert store.status("etf") == "ConnectionError"
+store.start()
+assert store._jobs["etf"] is failed                        # left alone for RETRY_AFTER seconds
+assert json.loads(store.page(request))["etf"] == {"error": "ConnectionError"}
+s.load_etfs = real
+store.retry()
+store.start()
+assert store._jobs["etf"] is not failed and store._jobs["etf"].result() is not None and store.status("etf") == "ready"
+store.prepare([json.dumps(d.normalise({"tc": 35}), sort_keys=True)])
+for _ in range(100):
+    if store.cached(json.dumps(d.normalise({"tc": 35}), sort_keys=True)):
+        break
+    time.sleep(0.05)
+else:
+    raise AssertionError("the page asked for ahead of time was not calculated")
+print("store.py: background loading, kept pages, retry after a failure, pages prepared ahead")
+
+# app.py: a loading status first, then the numbers, then an answer to changed assumptions.
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
+
+def sent(at):
+    """The JSON the script handed to the page."""
+    element = next(el for el in at.main if getattr(el, "type", "") == "component_instance")
+    return json.loads(json.loads(element.proto.json_args)["payload"])
+
+
+store._pages.clear()
 at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120).run()
 assert not at.exception, at.exception
-at.session_state["dashboard"] = {"a": {"freq": "M", "tc": 25}, "etf": True, "n": 3}
+assert sent(at) == {"boot": True, "stage": "build", "sources": {"french": "ready", "cpi": "ready", "etf": "ready"}}
+at.session_state["dashboard"] = {"boot": True, "stage": "build", "n": 1}
 at.run()
-assert not at.exception, at.exception
-print("app.py runs")
+assert not at.exception and sent(at)["assumptions"]["freq"] == "Q" and "boot" not in sent(at)
+at.session_state["dashboard"] = {"a": {"freq": "A", "tc": 25}, "n": 2, "warm": [{"freq": "M"}, "junk"]}
+at.run()
+assert not at.exception and sent(at)["assumptions"]["freq"] == "A" and sent(at)["assumptions"]["tc"] == 25
+at.session_state["dashboard"] = "junk"
+at.run()
+assert not at.exception and sent(at)["assumptions"]["freq"] == "Q"
+print("app.py: loading status, numbers, changed assumptions")

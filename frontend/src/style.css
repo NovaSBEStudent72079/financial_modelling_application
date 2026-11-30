@@ -76,13 +76,19 @@ h1, h2, h3, p { margin: 0; }
 .side-foot { margin-top: auto; padding: 14px 10px 2px; display: flex; flex-direction: column; gap: 4px; color: var(--fg-3); font-size: 12px; }
 .status { display: flex; align-items: center; gap: 8px; color: var(--fg-2); font-size: 12.5px; }
 .status i { width: 7px; height: 7px; border-radius: 50%; background: var(--up); box-shadow: 0 0 0 3px rgba(107, 212, 159, 0.16); }
-.status.warn i { background: var(--warn); box-shadow: 0 0 0 3px rgba(233, 180, 92, 0.16); }
+.sources { display: flex; gap: 10px; }
+.sources span { display: inline-flex; align-items: center; gap: 5px; }
+.sources i { width: 5px; height: 5px; border-radius: 50%; background: var(--up); }
+.sources .wait i { background: var(--warn); animation: blink 1s ease-in-out infinite; }
+.sources .fail i { background: var(--down); }
+@keyframes blink { 50% { opacity: 0.25; } }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .top {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 56px; padding: 10px 20px;
+  position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 56px; padding: 10px 20px;
   border-bottom: 1px solid var(--line);
 }
+.top-progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); transform-origin: left center; box-shadow: 0 0 8px rgba(80, 151, 238, 0.6); }
 .crumb { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--fg-3); margin-right: auto; white-space: nowrap; }
 .crumb b { color: var(--fg); font-weight: 550; }
 .busy { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: 12.5px; margin-left: 6px; }
@@ -120,7 +126,7 @@ button.chip[aria-pressed="true"] { color: var(--fg); border-color: var(--line-3)
 .kv + .kv { border-top: 1px solid var(--line); }
 
 /* ---------- Cards and grids ---------- */
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); min-width: 0; container-type: inline-size; }
+.card { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); min-width: 0; container-type: inline-size; }
 .card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 14px 18px 0; min-height: 46px; }
 .card-titles { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .card-title { font-size: 14px; font-weight: 550; letter-spacing: -0.005em; white-space: nowrap; }
@@ -390,6 +396,38 @@ button.row { cursor: pointer; }
 .step + .step { border-top: 1px solid var(--line); }
 .step b { font-weight: 550; }
 .step p { color: var(--fg-2); }
+
+/* While Python recalculates: a light sweep over the cards and paler numbers. */
+.page .counter, .page .chart, .page .table, .page .barlist, .page .heat, .page .row-value, .page .multiple-value { transition: opacity 0.2s var(--ease-standard); }
+.page.stale .counter, .page.stale .chart, .page.stale .table, .page.stale .barlist, .page.stale .heat, .page.stale .row-value, .page.stale .multiple-value { opacity: 0.5; }
+.page.stale .card::after, .page.stale .stats.boxed .stat::after {
+  content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, 0.055) 50%, transparent 62%) 0 0 / 300% 100%;
+  animation: sweep 1.25s linear infinite;
+}
+@keyframes sweep { from { background-position: 120% 0; } to { background-position: -60% 0; } }
+
+/* The first screen: placeholders and the loading steps. */
+.boot-chart { position: relative; height: 396px; margin: 14px 18px 18px; display: grid; place-items: center; }
+.boot-chart > .skel { position: absolute; inset: 0; opacity: 0.55; }
+.boot-card { position: relative; width: min(460px, calc(100% - 32px)); padding: 18px 18px 14px; border-radius: 14px; background: #1c1c1c; border: 1px solid var(--line-2); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); }
+.boot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14px; }
+.boot-head b { font-weight: 550; }
+.boot-bar { height: 4px; margin: 12px 0 8px; border-radius: 4px; background: var(--active); overflow: hidden; }
+.boot-bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.boot-step { display: grid; grid-template-columns: 20px auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; font-size: 13.5px; }
+.boot-step + .boot-step { border-top: 1px solid var(--line); }
+.boot-from { color: var(--fg-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.boot-state { color: var(--fg-3); font-size: 12.5px; }
+.boot-step.waiting .boot-label { color: var(--fg-2); }
+.boot-step.ready .boot-state { color: var(--up); }
+.boot-step.failed .boot-state { color: var(--warn); }
+.boot-icon { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--active); color: var(--fg-2); }
+.boot-icon > span { display: grid; place-items: center; }
+.boot-icon.ready { background: rgba(107, 212, 159, 0.16); color: var(--up); }
+.boot-icon.failed { background: rgba(233, 180, 92, 0.16); color: var(--warn); }
+.boot-icon.loading { background: none; color: var(--accent); }
+.boot-icon i { width: 5px; height: 5px; border-radius: 50%; background: var(--fg-3); }
 
 .skel { border-radius: 8px; background: linear-gradient(90deg, #1f1f1f 0%, #2a2a2a 50%, #1f1f1f 100%); background-size: 200% 100%; animation: shimmer 1.3s ease-in-out infinite; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }

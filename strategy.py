@@ -8,9 +8,9 @@ for the same inputs.
 
 import numpy as np
 import pandas as pd
-import pandas_datareader.data as web
 import requests
-import yfinance as yf
+from pandas_datareader.famafrench import FamaFrenchReader
+from pandas_datareader.fred import FredReader
 
 # ---------- 1) Notebook defaults (sections 2 and 13) ----------
 START = "1960-01-01"      # first month of the sample
@@ -113,24 +113,41 @@ def cumulative(r):
 
 
 # ---------- 3) Data (sections 3, 4 and 13) ----------
-def _session():
+BROWSER = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+           "Chrome/131.0 Safari/537.36")
+CPI_SERIES = "CPIAUCSL"          # the series name at FRED
+CPI_SERIES_BLS = "CUSR0000SA0"   # the same series at its source, the Bureau of Labor Statistics
+TIMEOUT = 8                      # seconds one request to FRED or the BLS may take
+
+
+def _session(full=False):
     """Browser user agent: the data hosts sometimes turn the default one away."""
     session = requests.Session()
-    session.headers["User-Agent"] = "Mozilla/5.0"
+    session.headers["User-Agent"] = BROWSER if full else "Mozilla/5.0"
+    if full:
+        session.headers["Accept"] = "text/csv,text/plain,*/*"
+        session.headers["Accept-Language"] = "en-US,en;q=0.9"
     return session
 
 
-def load_french(start=START, end=END):
-    """Monthly returns of energy, food, the market and the T-bill, in decimals."""
-    session = _session()
-    vw = web.DataReader("49_Industry_Portfolios", "famafrench",
-                        start=start, end=end, session=session)[0].copy()   # key 0 = value-weighted, monthly
-    ff = web.DataReader("F-F_Research_Data_Factors", "famafrench",
-                        start=start, end=end, session=session)[0].copy()
+def _french_file(name, start, end):
+    """First table of one French file (for the industries: value-weighted, monthly)."""
+    # the reader behind web.DataReader(name, "famafrench"), called directly so a time limit can be set
+    reader = FamaFrenchReader(name, start=start, end=end, retry_count=2, pause=0.5, timeout=25, session=_session())
+    df = reader.read()[0].copy()
+    df.index = df.index.to_timestamp(how="end").normalize()       # Period 1970-01 -> 1970-01-31
+    df.columns = df.columns.str.strip()                            # French pads names with spaces ("Food  ")
+    return df
 
-    for df in (vw, ff):
-        df.index = df.index.to_timestamp(how="end").normalize()   # Period 1970-01 -> 1970-01-31
-        df.columns = df.columns.str.strip()                        # French pads names with spaces ("Food  ")
+
+def load_french(start=START, end=END, pool=None):
+    """
+    Monthly returns of energy, food, the market and the T-bill, in decimals.
+    With a thread pool the two files are downloaded at the same time.
+    """
+    names = ("49_Industry_Portfolios", "F-F_Research_Data_Factors")
+    fetch = pool.map if pool else map
+    vw, ff = fetch(lambda name: _french_file(name, start, end), names)
     vw = vw.replace([-99.99, -999], np.nan)
 
     ind = vw / 100
@@ -146,16 +163,82 @@ def load_french(start=START, end=END):
     return data
 
 
-def load_cpi(start=START, end=END):
-    """US CPI (CPIAUCSL) from FRED, starting 12 months early for year-on-year inflation."""
+def _cpi_reader(start, end, session=None):
+    """FRED through pandas_datareader, the call the notebook makes, with a time limit."""
+    reader = FredReader(CPI_SERIES, start=start, end=end, retry_count=0, timeout=TIMEOUT, session=session)
+    return reader.read()[CPI_SERIES]
+
+
+def _cpi_fred_api(start, end, key):
+    """FRED's official API. Needs a free key, see the README."""
+    response = requests.get("https://api.stlouisfed.org/fred/series/observations", timeout=TIMEOUT,
+                            params={"series_id": CPI_SERIES, "api_key": key, "file_type": "json",
+                                    "observation_start": start, "observation_end": end})
+    response.raise_for_status()
+    rows = response.json()["observations"]
+    return pd.Series({pd.Timestamp(row["date"]): float(row["value"]) for row in rows if row["value"] != "."})
+
+
+def _cpi_bls(start, end):
+    """The public API of the Bureau of Labor Statistics: no key, ten years per request."""
+    first, last = pd.Timestamp(start).year, pd.Timestamp(end).year
+    values = {}
+    for year in range(first, last + 1, 10):
+        response = requests.post("https://api.bls.gov/publicAPI/v1/timeseries/data/", timeout=TIMEOUT,
+                                 json={"seriesid": [CPI_SERIES_BLS], "startyear": str(year),
+                                       "endyear": str(min(year + 9, last))})
+        response.raise_for_status()
+        body = response.json()
+        if body.get("status") != "REQUEST_SUCCEEDED":
+            raise ValueError("the BLS turned the request down")
+        for row in body["Results"]["series"][0]["data"]:
+            if row["period"][0] == "M" and row["period"] != "M13" and row["value"] not in ("-", ""):
+                values[pd.Timestamp(year=int(row["year"]), month=int(row["period"][1:]), day=1)] = float(row["value"])
+    return pd.Series(values)
+
+
+def _whole_months(cpi, start, end):
+    """One row per month, empty where the source has none: the shape of the FRED file."""
+    months = pd.date_range(pd.Timestamp(start).replace(day=1), end, freq="MS")
+    return cpi.sort_index().reindex(months).rename(CPI_SERIES)
+
+
+def load_cpi(start=START, end=END, fred_key=None):
+    """
+    US CPI (CPIAUCSL), starting 12 months early for year-on-year inflation.
+
+    First FRED the way the notebook asks for it. FRED does not always answer servers
+    in the cloud, so the same series is then asked for in other ways. `attrs["route"]`
+    of the result names the one that worked.
+    """
     cpi_start = (pd.Timestamp(start) - pd.DateOffset(months=12)).strftime("%Y-%m-%d")
-    cpi_raw = web.DataReader("CPIAUCSL", "fred", start=cpi_start, end=end, session=_session())
-    cpi_raw.index = cpi_raw.index + pd.offsets.MonthEnd(0)         # FRED: 1970-01-01 -> 1970-01-31
-    return cpi_raw["CPIAUCSL"]
+    routes = [
+        ("FRED", lambda: _cpi_reader(cpi_start, end)),
+        ("FRED, browser user agent", lambda: _cpi_reader(cpi_start, end, _session(full=True))),
+        ("BLS API", lambda: _whole_months(_cpi_bls(cpi_start, end), cpi_start, end)),
+    ]
+    if fred_key:
+        routes.insert(0, ("FRED API", lambda: _whole_months(_cpi_fred_api(cpi_start, end, fred_key), cpi_start, end)))
+
+    failed = []
+    for name, route in routes:
+        try:
+            cpi = route().astype(float)
+            if cpi.notna().sum() < 0.9 * len(cpi) or len(cpi) < 24 or not 5 < cpi.dropna().iloc[0] < cpi.dropna().iloc[-1] < 2000:
+                raise ValueError("the series looks incomplete")
+        except Exception as error:                       # this route is closed, try the next one
+            failed.append(f"{name}: {type(error).__name__}")
+            continue
+        cpi.index = cpi.index + pd.offsets.MonthEnd(0)   # FRED: 1970-01-01 -> 1970-01-31
+        cpi.attrs["route"] = name
+        return cpi
+    raise ConnectionError("; ".join(failed))
 
 
 def load_etfs(end=END):
     """Monthly total returns of XLE and XLP from Yahoo Finance."""
+    import yfinance as yf   # imported here: only the ETF check needs it, and it is slow to load
+
     px = yf.download([ETF_ENERGY, ETF_FOOD], start=ETF_START,
                      end=pd.Timestamp(end) + pd.Timedelta(days=1),   # yfinance treats `end` as exclusive
                      auto_adjust=True, progress=False)["Close"]

@@ -6,6 +6,10 @@ secondaryBackgroundColor = "#191919"
 textColor = "#ededed"
 primaryColor = "#5097ee"
 
+[server]
+# The numbers travel as JSON, which compresses to about a third.
+enableWebsocketCompression = true
+
 [client]
 toolbarMode = "minimal"
 

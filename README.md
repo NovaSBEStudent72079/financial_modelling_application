@@ -4,7 +4,7 @@ Streamlit app for the group assignment in 2270 Financial Modeling at Nova SBE, G
 
 The app reruns the backtest from our notebook with assumptions you can change, and shows the result next to the market benchmark.
 
-- Live app: add the Streamlit link here after deployment
+- Live app: https://financialmodellingapplication-cnmyjsf6gtmrg3e6sg7gga.streamlit.app
 - Source: https://github.com/NovaSBEStudent72079/financial_modelling_application
 
 ## Pages
@@ -52,11 +52,24 @@ The app opens at http://localhost:8501. It needs internet access, because the da
 2. Create app, then "Deploy a public app from GitHub". Repository `NovaSBEStudent72079/financial_modelling_application`, branch `main`, main file `app.py`.
 3. Under "Advanced settings" choose Python 3.13, then deploy.
 
+Only the owner of the repository can deploy it. Everyone else just opens the link: an app deployed from a public repository is public. The setting is under App settings, Sharing.
+
+Optional: a free FRED API key makes the CPI download independent of FRED's website. Get one at https://fred.stlouisfed.org/docs/api/api_key.html and enter it under App settings, Secrets as `FRED_API_KEY = "your key"`. The key never goes into this repository.
+
+## Loading
+
+The app sleeps after 12 hours without a visitor. Streamlit then shows its own wake-up page, and the restart takes up to a few minutes. That part is Streamlit's and cannot be changed from here.
+
+After a restart the three sources are downloaded once, in the background and at the same time. The page shows its frame and the loading steps from the first second. The data then stays in memory for as long as the app is awake.
+
+Every calculated page is kept too, and the saved views are calculated ahead of the first click. A change of an assumption takes one calculation of about 0.2 seconds on a laptop, more on Streamlit's servers. Meanwhile a line under the top bar moves and the cards are marked as updating.
+
 ## Files
 
 | File | Purpose |
 |---|---|
-| `app.py` | Loads and caches the data, hands the numbers to the page, takes the chosen assumptions back |
+| `app.py` | Hands the numbers to the page and takes the chosen assumptions back |
+| `store.py` | Downloads the data in the background and keeps it, together with the calculated pages |
 | `strategy.py` | Data loading, backtest and performance measures, taken from the notebook |
 | `dashboard.py` | Packs all numbers for the page. Adds the views the notebook does not have |
 | `frontend/src/` | The page: React components, charts and styles |
@@ -80,7 +93,7 @@ npm run build
 | Source | Series | Access |
 |---|---|---|
 | Kenneth French Data Library | 49 Industry Portfolios (Oil, Food; value-weighted, monthly), Fama/French factors (market return, 1-month T-bill) | `pandas_datareader` |
-| FRED | CPIAUCSL, US consumer price index | `pandas_datareader` |
+| FRED | CPIAUCSL, US consumer price index | `pandas_datareader`, as in the notebook. If FRED does not answer: FRED's API (with a key), then the BLS API for the same series (CUSR0000SA0). The Method page names the route that was used |
 | Yahoo Finance | XLE and XLP, adjusted closing prices | `yfinance` |
 
 ## Consistency with the notebook
@@ -93,7 +106,7 @@ python tests/check_consistency.py path/to/AK_Inflation_Portfolio.ipynb
 python tests/check_dashboard.py
 ```
 
-`tests/check_consistency.py` executes the notebook's own code cells and `strategy.py` on the same data and requires every table to be identical. `tests/check_dashboard.py` builds the page's numbers for 108 combinations of settings and requires them to equal the output of `strategy.py`. Both replace the three data hosts with synthetic files in the original formats, so they run offline.
+`tests/check_consistency.py` executes the notebook's own code cells and `strategy.py` on the same data and requires every table to be identical. `tests/check_dashboard.py` builds the page's numbers for 108 combinations of settings and requires them to equal the output of `strategy.py`. It also checks that the other CPI routes return the same series, and the loading and caching in `store.py`. Both replace the three data hosts with synthetic files in the original formats, so they run offline.
 
 To check a deployment against real data, open the Method page. It lists the full-sample table at notebook settings with four decimals, the format of section 9 in the notebook.
 
