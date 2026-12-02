@@ -413,6 +413,9 @@ export function Costs({ doc, change }) {
 
 // ---------- ETF check ----------
 const ETF_ERRORS = { overlap: "This sample ends before XLE and XLP have two years of history." };
+// What the two funds hold. XLP is wider than the food sector it stands in for.
+const XLE = "Energy Select Sector SPDR Fund";
+const XLP = "Consumer Staples Select Sector SPDR Fund: food, beverages, household products, tobacco and staples retail";
 
 export function Etfs({ doc, pending, retry }) {
   const e = doc.etf;
@@ -438,10 +441,10 @@ export function Etfs({ doc, pending, retry }) {
   return (
     <>
       <div className="stats boxed" style={{ "--n": 4 }}>
-        <Stat label="Correlation, XLE" value={t.energy.corr} format={num2} sub={<span>With the energy sector</span>} />
-        <Stat label="Tracking error, XLE" value={t.energy.te} format={(v) => pct(v, 1)} sub={<span>Per year</span>} />
-        <Stat label="Correlation, XLP" value={t.food.corr} format={num2} sub={<span>With the food sector</span>} />
-        <Stat label="Tracking error, XLP" value={t.food.te} format={(v) => pct(v, 1)} sub={<span>Per year</span>} />
+        <Stat label="Correlation, XLE" title={XLE} value={t.energy.corr} format={num2} sub={<span>With the energy sector</span>} />
+        <Stat label="Tracking error, XLE" title={XLE} value={t.energy.te} format={(v) => pct(v, 1)} sub={<span>Per year</span>} />
+        <Stat label="Correlation, XLP" title={XLP} value={t.food.corr} format={num2} sub={<span>With the food sector</span>} />
+        <Stat label="Tracking error, XLP" title={XLP} value={t.food.te} format={(v) => pct(v, 1)} sub={<span>Per year</span>} />
       </div>
 
       <Card
@@ -516,7 +519,7 @@ const SOURCES = [
   {
     key: "etf",
     name: "Yahoo Finance",
-    what: "Adjusted monthly prices of XLE and XLP for the ETF check.",
+    what: "Adjusted monthly prices of XLE (energy) and XLP (consumer staples, the proxy for food) for the ETF check.",
     api: "yfinance",
     url: "https://finance.yahoo.com/quote/XLE",
   },
@@ -531,6 +534,8 @@ const STEPS = [
 
 export function Method({ doc, status }) {
   const table = doc.check.table;
+  // The CRSP database behind the French files: the one loaded now, and the one behind the notebook's saved outputs.
+  const { data, saved } = doc.check;
   return (
     <>
       <Card title="Data" sub="Same APIs as the notebook" tools={<Button onClick={status}><Activity size={14} />Live status</Button>}>
@@ -547,7 +552,17 @@ export function Method({ doc, status }) {
 
       <div className="cols wide-left">
         <div className="stack">
-          <Card title="Notebook check" sub={`Section 9 of the notebook, ${doc.check.weight}% energy`} flush>
+          <Card
+            title="Notebook check"
+            sub={`Section 9 of the notebook, ${doc.check.weight}% energy`}
+            tools={data && <span className="chip" title="The CRSP database behind the French files. The notebook prints it in section 3.">CRSP {data}</span>}
+            flush
+          >
+            {data && data !== saved && (
+              <p className="card-note">
+                The notebook's outputs were saved with CRSP database {saved}. The data library has since moved to {data}, so the last digits can differ.
+              </p>
+            )}
             <div className="table-scroll">
               <table className="table tight">
                 <thead><tr><th /><th>Portfolio</th><th>Energy</th><th>Food</th><th>Market</th></tr></thead>

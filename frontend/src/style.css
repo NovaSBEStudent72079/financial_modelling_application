@@ -326,6 +326,7 @@ button.row { cursor: pointer; }
 .table.tight th { padding: 8px 10px; }
 .table.tight th:first-child, .table.tight td:first-child { padding-left: 18px; }
 .table.tight th:last-child, .table.tight td:last-child { padding-right: 18px; }
+.card-note { padding: 0 18px 12px; color: var(--warn); font-size: 12.5px; }
 .table.inset th:first-child, .table.inset td:first-child { padding-left: 0; }
 .table.inset th:last-child, .table.inset td:last-child { padding-right: 0; }
 .table.words th, .table.words td { text-align: left; white-space: normal; }

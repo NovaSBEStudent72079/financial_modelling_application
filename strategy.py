@@ -6,6 +6,8 @@ notebook cells they name, so the app and the notebook return the same numbers
 for the same inputs.
 """
 
+import re
+
 import numpy as np
 import pandas as pd
 import requests
@@ -30,6 +32,11 @@ ETF_START  = "1999-01-01" # both ETFs trade from December 1998
 
 EPISODES = {"1973–1981": ("1973-01-01", "1981-12-31"),
             "2021–2022": ("2021-01-01", "2022-12-31")}
+
+# The French files are rebuilt from a newer CRSP database every month or so, and past returns can
+# then change in the last digits. The notebook's saved outputs, and with them the prospectus,
+# come from this one. The notebook prints it in section 3.
+DATA_VERSION = "202609"
 
 
 # ---------- 2) Notebook functions (section 6, unchanged) ----------
@@ -135,9 +142,13 @@ def _french_file(name, start, end):
     """First table of one French file (for the industries: value-weighted, monthly)."""
     # the reader behind web.DataReader(name, "famafrench"), called directly so a time limit can be set
     reader = FamaFrenchReader(name, start=start, end=end, retry_count=2, pause=0.5, timeout=25, session=_session())
-    df = reader.read()[0].copy()
+    tables = reader.read()
+    df = tables[0].copy()
     df.index = df.index.to_timestamp(how="end").normalize()       # Period 1970-01 -> 1970-01-31
     df.columns = df.columns.str.strip()                            # French pads names with spaces ("Food  ")
+    # the file's description names the CRSP database it was built from: "... using the 202609 CRSP database"
+    built = re.search(r"using the (\d{6}) CRSP database", str(tables.get("DESCR", "")))
+    df.attrs["version"] = built.group(1) if built else None
     return df
 
 
@@ -145,10 +156,12 @@ def load_french(start=START, end=END, pool=None):
     """
     Monthly returns of energy, food, the market and the T-bill, in decimals.
     With a thread pool the two files are downloaded at the same time.
+    data.attrs["version"] is the CRSP database behind the industry file, None if the file does not say.
     """
     names = ("49_Industry_Portfolios", "F-F_Research_Data_Factors")
     fetch = pool.map if pool else map
     vw, ff = fetch(lambda name: _french_file(name, start, end), names)
+    version = vw.attrs.get("version")
     vw = vw.replace([-99.99, -999], np.nan)
 
     ind = vw / 100
@@ -161,6 +174,7 @@ def load_french(start=START, end=END, pool=None):
         raise ValueError("The French data has missing months in the sample.")
     if data.abs().max().max() >= 1:
         raise ValueError("Returns look like percent, not decimals.")
+    data.attrs["version"] = version
     return data
 
 

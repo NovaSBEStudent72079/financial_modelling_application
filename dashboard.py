@@ -356,6 +356,10 @@ def etf_views(data, etf, w, freq, tc):
 
 
 def notebook_check(data_all):
-    """Full-sample table at notebook settings, for comparison with section 9 of the notebook."""
+    """
+    Full-sample table at notebook settings, for comparison with section 9 of the notebook.
+    "data" is the CRSP database behind the files loaded now, "saved" the one behind the notebook's outputs.
+    """
     w, _, _ = weight_curve(data_all, s.SPLIT, s.REBAL_FREQ)   # the notebook rule, see weight_curve
-    return pack({"weight": round(w * 100), "table": table(s.performance_table(s.run_backtest(data_all, w, s.REBAL_FREQ, s.TC)[1]))})
+    return pack({"weight": round(w * 100), "table": table(s.performance_table(s.run_backtest(data_all, w, s.REBAL_FREQ, s.TC)[1])),
+                 "data": data_all.attrs.get("version"), "saved": s.DATA_VERSION})

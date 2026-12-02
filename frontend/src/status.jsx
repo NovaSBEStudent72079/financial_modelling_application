@@ -6,7 +6,8 @@ import { dur, ease, isNum, mon, num, reduced, spring } from "./lib.js";
 import { Button, Counter } from "./ui.jsx";
 
 const SOURCES = [
-  { key: "french", name: "Kenneth French Data Library", icon: Library, what: () => "49 Industry Portfolios, F-F factors" },
+  // with the CRSP database the files were built from, as the notebook prints it in section 3
+  { key: "french", name: "Kenneth French Data Library", icon: Library, what: (s) => (s.version ? `49 industries and factors, CRSP ${s.version}` : "49 Industry Portfolios, F-F factors") },
   { key: "cpi", name: "FRED", icon: Landmark, what: (s) => (s.route && s.route !== "FRED" ? `CPIAUCSL through ${s.route}` : "CPIAUCSL") },
   { key: "etf", name: "Yahoo Finance", icon: ChartCandlestick, what: () => "XLE, XLP" },
 ];

@@ -199,6 +199,7 @@ french = live["sources"]["french"]
 assert set(live["sources"]) == set(store.SOURCES) and all(entry["state"] == "ready" for entry in live["sources"].values())
 assert french["rows"] == len(store.value("french")) and (french["first"], french["last"]) == ("1960-01", "2026-06") and french["seconds"] >= 0
 assert live["sources"]["cpi"]["route"] == "FRED" and live["sources"]["etf"]["first"] == "1999-02"
+assert french["version"] == s.DATA_VERSION == page["check"]["data"] == page["check"]["saved"]    # the files say which CRSP database they come from
 assert not live["pinging"] and page["seconds"] > 0
 assert "ping" not in french
 assert store.ping() and not store.ping()                   # a second test right away is turned down

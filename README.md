@@ -100,7 +100,9 @@ npm run build
 |---|---|---|
 | Kenneth French Data Library | 49 Industry Portfolios (Oil, Food; value-weighted, monthly), Fama/French factors (market return, 1-month T-bill) | `pandas_datareader` |
 | FRED | CPIAUCSL, US consumer price index | `pandas_datareader`, as in the notebook. If FRED does not answer: FRED's API (with a key), then the BLS API for the same series (CUSR0000SA0). The status menu names the route that was used |
-| Yahoo Finance | XLE and XLP, adjusted closing prices | `yfinance` |
+| Yahoo Finance | XLE (energy) and XLP (consumer staples, the proxy for food), adjusted closing prices | `yfinance` |
+
+The data is downloaded when the app starts, so it is the current state of each source. The French files name the CRSP database they were built from. The notebook prints it in section 3, the app shows it in the status menu and on the Method page. The notebook's saved outputs, and with them the prospectus, use 202609. When the library moves to a newer database, past returns can change in the last digits. The Method page then says so.
 
 ## Consistency with the notebook
 
@@ -122,7 +124,7 @@ These views use the notebook's return series and definitions, but the notebook d
 
 ## AI use
 
-The app was written with Claude (Anthropic) as coding assistant. The strategy, the notebook and its functions are the group's work. The two tests above are how the app's output was checked. The page was also opened in a browser on synthetic data and every page, control and period was clicked through.
+The app was written with Claude (Anthropic) as coding assistant. The strategy is the group's own. The app takes its calculation from the group's notebook: `strategy.py` holds the notebook's functions. The two tests above are how the app's output was checked. The page was also opened in a browser on synthetic data and every page, control and period was clicked through. AI use for the notebook and the prospectus is disclosed in those two documents.
 
 ## Credits
 

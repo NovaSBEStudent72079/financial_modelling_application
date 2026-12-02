@@ -74,6 +74,8 @@ def _load(name):
     months = data.dropna(how="all").index
     _meta[name] = {"at": round(time.time(), 3), "seconds": round(time.time() - began, 2), "rows": len(months),
                    "first": months[0].strftime("%Y-%m"), "last": months[-1].strftime("%Y-%m")}
+    if data.attrs.get("version"):
+        _meta[name]["version"] = data.attrs["version"]    # French files: the CRSP database they were built from
     return data
 
 
